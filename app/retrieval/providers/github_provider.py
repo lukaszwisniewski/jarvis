@@ -77,7 +77,10 @@ class GitHubProvider(RetrievalProvider):
 
         async def build_result(item: dict) -> RetrievalResult:
             async with semaphore:
-                content = await self.connector.get_file_content(item["url"])
+                # Archive matches already carry the file's text.
+                content = item.get("content")
+                if content is None:
+                    content = await self.connector.get_file_content(item["url"])
                 snippet = await self.connector.build_snippet(
                     content=content,
                     queries=queries,

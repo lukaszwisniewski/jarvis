@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     github_allowed_extensions: list[str] = [".py", ".md", ".tf"]
     github_extension_scores: dict[str, int] = {".py": 5, ".md": 2, ".tf": 2}
 
+    # How GitHub is searched: "api" (code search), "archive" (download the repo
+    # and search it locally) or "auto" (archive only if code search looks blind).
+    github_search_mode: Literal["api", "archive", "auto"] = "auto"
+    # Limits per repository archive: compressed download and unpacked content.
+    github_archive_max_mb: int = Field(default=20, ge=1)
+    github_archive_max_extracted_mb: int = Field(default=100, ge=1)
+
     # Profile-specific settings used by auto-detection in GitHubProvider.
     github_cf_repos: list[str] = []
     github_cf_allowed_extensions: list[str] = [".cfm", ".cfc"]
