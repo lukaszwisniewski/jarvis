@@ -1,9 +1,13 @@
 import json
+import logging
 
+import anthropic
+import httpx
 import pytest
 from pydantic import ValidationError
 
 from app.config import Settings, settings
+from app.llm.errors import EmptyModelResponse
 from app.retrieval.query_generator import _deterministic_queries, generate_queries
 
 # "tables" is a table intent word, so this question has five built-in queries.
@@ -109,3 +113,62 @@ def test_question_words_are_not_used_as_search_terms(monkeypatch):
     assert len(table) == 5
     assert not any("which" in q.lower().split() for q in table)
     assert how == ["orders service retry payments"]
+
+
+REQUEST = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+
+
+@pytest.mark.parametrize(
+    ("error", "logged"),
+    [
+        (EmptyModelResponse("no text"), "EmptyModelResponse"),
+        (
+            anthropic.APIStatusError(
+                "secret detail",
+                response=httpx.Response(529, request=REQUEST),
+                body=None,
+            ),
+            "APIStatusError (HTTP 529)",
+        ),
+        (
+            anthropic.APIConnectionError(message="secret detail", request=REQUEST),
+            "APIConnectionError",
+        ),
+        (anthropic.APITimeoutError(request=REQUEST), "APITimeoutError"),
+    ],
+)
+def test_llm_failure_falls_back_to_builtin_queries(
+    monkeypatch, caplog, error, logged
+) -> None:
+    def fail(query, fast):
+        raise error
+
+    monkeypatch.setattr("app.retrieval.query_generator.ask_llm", fail)
+
+    with caplog.at_level(logging.WARNING, logger="app.retrieval.query_generator"):
+        assert generate_queries(TABLE_QUESTION) == BUILTIN
+
+    # Only the error type and status: no exception text and no question.
+    assert [r.getMessage() for r in caplog.records] == [
+        f"query generation failed, using built-in queries only: {logged}"
+    ]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ValueError("no API key"),
+        # Another anthropic.APIError, which is deliberately not caught.
+        anthropic.APIResponseValidationError(
+            response=httpx.Response(200, request=REQUEST), body=None
+        ),
+    ],
+)
+def test_other_errors_still_propagate(monkeypatch, error) -> None:
+    def fail(query, fast):
+        raise error
+
+    monkeypatch.setattr("app.retrieval.query_generator.ask_llm", fail)
+
+    with pytest.raises(type(error)):
+        generate_queries(TABLE_QUESTION)
