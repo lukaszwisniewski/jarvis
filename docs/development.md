@@ -84,6 +84,7 @@ Settings that are optional or primarily development-oriented include:
 The repo also contains several configurable retrieval settings with built-in defaults, for example:
 
 - `retrieval_source_caps`
+- `retrieval_max_builtin_queries`
 - `retrieval_endpoint_intent_keywords`
 - `retrieval_architecture_intent_keywords`
 - `retrieval_table_intent_keywords`

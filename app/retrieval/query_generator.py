@@ -113,12 +113,15 @@ Question:
     architecture_intent = any(token in tokens for token in architecture_keywords)
     table_intent = any(token in tokens for token in table_keywords)
 
-    combined: list[str] = []
+    # With an intent, a few built-in queries go first and the rest only fill
+    # empty slots, so they cannot crowd out the LLM's queries.
+    has_intent = endpoint_intent or architecture_intent or table_intent
+    first = settings.retrieval_max_builtin_queries if has_intent else 0
     ordered_candidates = (
-        fallback_queries + llm_queries
-        if endpoint_intent or architecture_intent or table_intent
-        else llm_queries + fallback_queries
+        fallback_queries[:first] + llm_queries + fallback_queries[first:]
     )
+
+    combined: list[str] = []
     for candidate in ordered_candidates:
         if candidate and candidate not in combined:
             combined.append(candidate)

@@ -179,6 +179,7 @@ The main settings include:
 | `CONFLUENCE_BASE_URL` | Confluence site root, without `/wiki`; authenticates with the Jira email and token; empty disables Confluence |
 | `REDIS_URL` | Celery broker/backend URL |
 | `RETRIEVAL_SOURCE_CAPS` | Maximum number of results retained per source |
+| `RETRIEVAL_MAX_BUILTIN_QUERIES` | Built-in queries sent before the LLM's when a question matches an intent (default 2) |
 | `RETRIEVAL_*_KEYWORDS` | Terms used by retrieval intent and query preprocessing |
 
 List and mapping values must be written as JSON, for example `GITHUB_REPOS=["your-org/your-repo"]` or `RETRIEVAL_SOURCE_CAPS={"github": 6, "jira": 3, "confluence": 1}`. Comma-separated values are not parsed by the settings loader.
@@ -378,12 +379,12 @@ Current numbers from `eval/results/retrieval.json`: 20 questions over 19 GitHub 
 
 | Source | Questions | Recall@5 | Recall@10 | MRR |
 |---|---|---|---|---|
-| Overall | 20 | 0.83 | 0.95 | 0.76 |
-| GitHub | 20 | 0.78 | 0.97 | 0.74 |
-| Jira | 12 | 1.00 | 1.00 | 0.42 |
-| Confluence | 11 | 0.73 | 0.82 | 0.25 |
+| Overall | 20 | 0.88 | 0.97 | 0.80 |
+| GitHub | 20 | 0.85 | 1.00 | 0.77 |
+| Jira | 12 | 1.00 | 1.00 | 0.43 |
+| Confluence | 11 | 0.82 | 0.82 | 0.27 |
 
-Per-source rows count only that source's relevant documents, but use their positions in the final merged ranking. The low Jira and Confluence MRR reflects the deliberate GitHub bias and the default cap of one Confluence result. The misses come from the query fallback. It keeps question words such as "why" and "which", and for database questions it can pick "which" as the entity to search for.
+Per-source rows count only that source's relevant documents, but use their positions in the final merged ranking. The low Jira and Confluence MRR reflects the deliberate GitHub bias and the default cap of one Confluence result. The misses come from the query fallback. After question words were added to its stopwords, q08 ("How is the service deployed to production?") lost `confluence:1004`, and the fallback can still pick a verb such as "store" as the database entity.
 
 Caveats: the synthetic corpus and the labelled questions were generated with Claude Code and reviewed and approved by the project author, and they are small. The numbers detect regressions in this code. They are not a benchmark of retrieval quality on real repositories. Settings in a local `.env` (caps, keywords, extensions) change the results; the committed numbers use the defaults. After the first run, the fake backend was changed to split identifiers such as `payment_service` into separate words, as real search engines do; this raised overall recall@10 from 0.89 to 0.95.
 
