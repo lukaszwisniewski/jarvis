@@ -33,7 +33,7 @@ class ConfluenceConnector:
         params = {
             # The brackets make the page filter apply to every OR-ed word.
             "cql": f'({text_search}) AND type = "page"',
-            "limit": 5,
+            "limit": settings.confluence_max_results,
             "expand": "content.space,content.version",
         }
 

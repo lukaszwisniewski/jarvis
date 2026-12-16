@@ -178,6 +178,7 @@ The main settings include:
 | `GITHUB_SNIPPET_MAX_CHARS` | Longest snippet per GitHub file (default 2400): the whole matching function with the code next to it, if it fits; endpoint lists and named-class lookups have their own limits |
 | `JIRA_TOKEN`, `JIRA_BASE_URL`, `JIRA_EMAIL` | Jira connection settings (Atlassian Cloud REST API v3) |
 | `CONFLUENCE_BASE_URL` | Confluence site root, without `/wiki`; authenticates with the Jira email and token; empty disables Confluence |
+| `JIRA_MAX_RESULTS`, `CONFLUENCE_MAX_RESULTS` | Issues or pages fetched per search query, before JARVIS scores them (default 20, allowed 1–50). Every Confluence page found is also downloaded, so a higher value makes Confluence slower |
 | `REDIS_URL` | Celery broker/backend URL |
 | `RETRIEVAL_SOURCE_CAPS` | Maximum number of results retained per source |
 | `RETRIEVAL_MAX_BUILTIN_QUERIES` | Built-in queries sent before the LLM's when a question matches an intent (default 2) |
@@ -390,6 +391,8 @@ Per-source rows count only that source's relevant documents, but use their posit
 Caveats: the synthetic corpus and the labelled questions were generated with Claude Code and reviewed and approved by the project author, and they are small. The numbers detect regressions in this code. They are not a benchmark of retrieval quality on real repositories. Settings in a local `.env` (caps, keywords, extensions) change the results; the committed numbers use the defaults. After the first run, the fake backend was changed to split identifiers such as `payment_service` into separate words, as real search engines do; this raised overall recall@10 from 0.89 to 0.95.
 
 The fake backend was later made stricter to match the real Jira and Confluence APIs, where a search text finds only documents that contain all of its words. This showed that the earlier Jira and Confluence numbers were too optimistic: with the search JARVIS used then, the stricter eval gives recall@10 of only 0.33 for Jira (reported as 1.00) and 0.18 for Confluence (reported as 0.82). JARVIS now searches for each keyword separately, which brings both back to the values in the table.
+
+This eval cannot show the effect of `JIRA_MAX_RESULTS` and `CONFLUENCE_MAX_RESULTS`: the corpus is so small that no search finds more than 5 issues or pages, so raising the limit from 5 to 20 changed no result.
 
 CI runs the eval and fails if overall recall@10 drops below 0.90. That gate was set just below the first measured value of 0.95.
 

@@ -99,6 +99,13 @@ def _parse_cql(cql: str) -> list[set[str]]:
     return _parse_clauses(text)
 
 
+def _limit(params: httpx.QueryParams, name: str) -> int:
+    """The limit the connector asked for; there is no silent default."""
+    if name not in params:
+        raise AssertionError(f"fake backend expects the parameter {name}")
+    return int(params[name])
+
+
 def _match(clauses: list[set[str]], docs: list[dict], text_of) -> list[dict]:
     """Return the docs that contain every word of at least one clause."""
     return [
@@ -188,7 +195,7 @@ class FakeBackend:
             )
             # Newest first, like the real API; the key number stands for age.
             issues.sort(key=lambda i: int(i["key"].split("-")[1]), reverse=True)
-            issues = issues[: int(params.get("maxResults", 5))]
+            issues = issues[: _limit(params, "maxResults")]
             return httpx.Response(
                 200,
                 json={
@@ -215,7 +222,7 @@ class FakeBackend:
                 lambda p: f"{p['title']} {p['excerpt']} {p['body']}",
             )
             pages.sort(key=lambda p: p["id"], reverse=True)  # as the real API did
-            pages = pages[: int(params.get("limit", 5))]
+            pages = pages[: _limit(params, "limit")]
             results = [
                 {
                     "content": {

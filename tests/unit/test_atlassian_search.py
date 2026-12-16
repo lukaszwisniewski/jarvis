@@ -2,12 +2,13 @@
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from app.config import Settings, settings
 from app.connectors.atlassian_query import build_text_search
 from app.connectors.confluence import ConfluenceConnector
 from app.connectors.jira import JiraConnector
-from eval.fake_backend import fake_search_backend
+from eval.fake_backend import FakeBackend, fake_search_backend
 
 
 @pytest.fixture(autouse=True)
@@ -69,23 +70,37 @@ def test_quotes_are_escaped(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_jql_and_limit(sent) -> None:
+async def test_jql_and_limit(sent, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "jira_max_results", 7)
+
     await JiraConnector().search("slack handler blocking")
 
     assert [p["jql"] for p in sent] == [
         'text ~ "slack" OR text ~ "handler" OR text ~ "blocking"'
     ]
-    assert sent[0]["maxResults"] == "5"
+    assert sent[0]["maxResults"] == "7"
 
 
 @pytest.mark.asyncio
-async def test_cql_and_limit(sent) -> None:
+async def test_cql_and_limit(sent, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "confluence_max_results", 9)
+
     await ConfluenceConnector().search("slack handler")
 
     assert [p["cql"] for p in sent] == [
         '(text ~ "slack" OR text ~ "handler") AND type = "page"'
     ]
-    assert sent[0]["limit"] == "5"
+    assert sent[0]["limit"] == "9"
+
+
+@pytest.mark.parametrize("name", ["jira_max_results", "confluence_max_results"])
+def test_max_results_default_and_range(name) -> None:
+    assert Settings.model_fields[name].default == 20
+    for value in (1, 50):
+        assert getattr(Settings(_env_file=None, **{name: value}), name) == value
+    for value in (0, 51):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, **{name: value})
 
 
 @pytest.mark.asyncio
@@ -108,3 +123,31 @@ async def test_fake_backend_understands_what_the_connectors_send() -> None:
 
     assert "ORD-101" in [issue["key"] for issue in issues]
     assert "1002" in [page["content"]["id"] for page in pages]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("limit", "expected"), [(5, 5), (20, 20), (50, 30)])
+async def test_fake_backend_returns_as_many_as_the_connectors_ask_for(
+    monkeypatch, limit, expected
+) -> None:
+    monkeypatch.setattr(settings, "jira_max_results", limit)
+    monkeypatch.setattr(settings, "confluence_max_results", limit)
+    backend = FakeBackend()
+    backend.jira["issues"] = [
+        {"key": f"T-{n}", "summary": "redis", "description": "", "status": "Open"}
+        for n in range(1, 31)
+    ]
+    backend.confluence["pages"] = [
+        {"id": str(n), "title": "redis", "excerpt": "", "body": ""}
+        for n in range(101, 131)
+    ]
+
+    with fake_search_backend(backend):
+        issues = await JiraConnector().search("redis")
+        pages = await ConfluenceConnector().search("redis")
+
+    # The order is unchanged: the newest issue and the highest page id first.
+    assert [i["key"] for i in issues] == [f"T-{30 - n}" for n in range(expected)]
+    assert [p["content"]["id"] for p in pages] == [
+        str(130 - n) for n in range(expected)
+    ]
