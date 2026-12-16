@@ -1,4 +1,13 @@
-from app.slack.formatting import format_response
+import random
+import re
+
+import pytest
+
+from app.slack.formatting import (
+    SHORTENED_NOTE,
+    _remove_code_languages,
+    format_response,
+)
 
 
 def test_format_response_structure():
@@ -28,3 +37,155 @@ def test_format_response_contains_query_and_answer():
     assert "what is the upload limit?" in blocks_text
     assert "The upload limit is 500MB." in blocks_text
     assert "<@U99999>" in blocks_text
+
+
+def format_answer(answer: str, query: str = "q") -> list[str]:
+    """Format an answer, check Slack's limits, return the answer's blocks."""
+    blocks = format_response(query=query, answer=answer, user_id="U1")["blocks"]
+    assert len(blocks) <= 50
+    sections = [b["text"]["text"] for b in blocks if b["type"] == "section"]
+    for text in sections:
+        assert 0 < len(text) <= 3000
+        assert text.count("```") % 2 == 0
+    assert [b["type"] for b in blocks] == [
+        "section",
+        "divider",
+        *["section"] * (len(sections) - 1),
+        "context",
+    ]
+    return sections[1:]
+
+
+def code_lines(parts: list[str]) -> list[str]:
+    """The lines of all parts without the fences."""
+    return [
+        line for part in parts for line in part.split("\n") if line.strip() != "```"
+    ]
+
+
+def test_code_language_is_removed_and_code_is_kept():
+    answer = (
+        "Text:\n\n```python\ndef f():\n    return 1\n```\n\n  ```c++\nint x;\n  ```"
+    )
+
+    assert format_answer(answer) == [
+        "Text:\n\n```\ndef f():\n    return 1\n```\n\n  ```\nint x;\n  ```"
+    ]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Short answer.\n\n- a\n- b\n",
+        "```\npython\n```",  # no hint: the word is on its own line of code
+        "Run ```ls -l``` now",
+        "```foo bar\nbaz\n```",  # more than one word: keep it, it may be code
+        "x" * 3000,
+    ],
+)
+def test_answer_that_fits_is_unchanged_in_one_block(answer):
+    assert format_answer(answer) == [answer]
+
+
+def test_long_text_is_split_at_blank_lines():
+    paragraphs = [f"{n} " + "word " * 200 + "end" for n in range(10)]
+
+    parts = format_answer("\n\n".join(paragraphs))
+
+    assert len(parts) > 1
+    assert "\n\n".join(parts).split("\n\n") == paragraphs
+
+
+def test_paragraph_without_blank_lines_is_split_at_line_ends():
+    lines = [f"- item {n} " + "x" * 80 for n in range(100)]
+
+    parts = format_answer("\n".join(lines))
+
+    assert len(parts) > 1
+    assert "\n".join(parts).split("\n") == lines
+
+
+def test_long_single_line_is_split_between_words():
+    words = [f"word{n}" for n in range(1500)]
+
+    parts = format_answer(" ".join(words))
+
+    assert len(parts) > 1
+    assert "".join(parts).split() == words
+    assert all(part.split()[-1] in words for part in parts)
+
+
+def test_long_word_is_cut():
+    parts = format_answer("x" * 7000)
+
+    assert "".join(parts) == "x" * 7000
+
+
+def test_code_block_that_fits_is_not_split():
+    code = "```\n" + "\n".join(["x = 1"] * 300) + "\n```"
+
+    parts = format_answer("\n".join(["intro line"] * 150) + "\n" + code)
+
+    assert parts[-1] == code
+
+
+def test_long_code_block_is_closed_and_reopened():
+    lines = [f"    line_{n} = {n}" if n % 7 else "" for n in range(500)]
+
+    parts = format_answer("Before\n\n```python\n" + "\n".join(lines) + "\n```\n\nAfter")
+
+    assert len(parts) > 3
+    assert parts[0] == "Before"
+    assert parts[-1].endswith("\n```\n\nAfter")
+    assert all(part.startswith("```\n") for part in parts[1:])
+    body = "\n".join(code_lines(parts[1:]))
+    assert body == "\n".join(lines) + "\n\nAfter"
+
+
+def test_long_line_of_code_is_cut():
+    parts = format_answer("```\n" + "x" * 7000 + "\n```")
+
+    assert "".join(code_lines(parts)) == "x" * 7000
+
+
+def test_unfinished_code_block_is_closed():
+    assert format_answer("```python\nx = 1") == ["```\nx = 1\n```"]
+
+
+def test_long_question_is_shortened():
+    blocks = format_response(query="why " * 2000, answer="a", user_id="U1")["blocks"]
+
+    text = blocks[0]["text"]["text"]
+    assert text.startswith("*Query from <@U1>:* why why")
+    assert text.endswith("...")
+    assert 2900 < len(text) <= 3000
+
+
+def test_too_long_answer_is_cut_with_a_note():
+    parts = format_answer("\n\n".join(["x" * 2900] * 60))
+
+    # 50 blocks: the question, the divider, 46 parts, the note and the footer.
+    assert len(parts) == 47
+    assert parts[-1] == SHORTENED_NOTE
+    assert parts[-2] == "x" * 2900
+
+
+def test_answer_that_needs_exactly_50_blocks_is_not_cut():
+    assert format_answer("\n\n".join(["x" * 2900] * 47)) == ["x" * 2900] * 47
+
+
+def test_random_answers_stay_within_the_limits_and_lose_nothing():
+    pieces = ["```", "```python\n", "\n", "\n\n", " ", "word ", "    ", "`", "y" * 900]
+    pieces += ["z" * 3100, "line of text\n", "\n```\n", "``"]
+    for seed in range(400):
+        rng = random.Random(seed)
+        answer = "".join(rng.choices(pieces, k=rng.randint(1, 60))) + "end"
+
+        parts = format_answer(answer)
+
+        def visible(text: str) -> str:
+            return re.sub(r"[`\s]", "", text)
+
+        # Language hints are removed on purpose; nothing else may be.
+        expected = visible(_remove_code_languages(answer))
+        assert visible("".join(parts)) == expected, seed
