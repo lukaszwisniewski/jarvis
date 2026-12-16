@@ -32,3 +32,5 @@ dist/
 
 # LLM judge output is local only; no judge numbers are published
 eval/results/judge.json
+# Consistency eval output comes from paid, non-repeatable runs
+eval/results/consistency_*.json

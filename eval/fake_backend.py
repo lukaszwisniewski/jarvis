@@ -206,6 +206,8 @@ def fake_search_backend(backend: FakeBackend | None = None) -> Iterator[FakeBack
         )
         stack.enter_context(patch.object(settings, "github_repos", [backend.repo]))
         stack.enter_context(patch.object(settings, "github_token", "eval-token"))
+        # The corpus is served through code search only, not as an archive.
+        stack.enter_context(patch.object(settings, "github_search_mode", "api"))
         # Stub mode makes query generation take its deterministic fallback,
         # so the eval is repeatable and needs no API key.
         stack.enter_context(patch.object(settings, "llm_stub_mode", True))

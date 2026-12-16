@@ -399,6 +399,23 @@ EVAL_LLM_JUDGE=1 ANTHROPIC_API_KEY=... poetry run python -m eval.judge
 
 The output goes to `eval/results/judge.json`, which is gitignored. No judge results are published in this repository, and a judge model can itself be wrong.
 
+### Optional: Consistency eval
+
+`eval/run_consistency_eval.py` asks the same question several times and measures how much the runs differ. Query generation and answers use the real models; GitHub, Jira and Confluence are the same fake backend as above. It reports:
+
+- how many of the fast model's queries reach retrieval after the built-in queries and the five-query limit;
+- how often two runs return the same top 10 documents, with and without order, their mean Jaccard similarity, and recall@10;
+- how similar the answers are as text (not whether they are correct);
+- latency, tokens and API attempts, including SDK retries.
+
+Before any paid call it runs fixed queries twice and stops if the results differ, so later differences come from the models, not from retrieval.
+
+```bash
+EVAL_CONSISTENCY=1 poetry run python -m eval.run_consistency_eval --questions 3 --runs 3 --retrieval-only --label smoke
+```
+
+It needs `ANTHROPIC_API_KEY` and makes paid API calls: it prints the planned number of calls and an estimated cost, then asks before starting. Without `--retrieval-only` it also generates answers. It is not run in CI. Output goes to `eval/results/consistency_<label>.json`, which is gitignored.
+
 ## Current scope and limitations
 
 - Slack is the implemented user interface; this is not currently a general-purpose web chat application.
