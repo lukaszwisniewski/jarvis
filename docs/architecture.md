@@ -87,10 +87,12 @@ This function:
 - falls back to the general Anthropic synthesis path if no endpoint-oriented answer is produced
 - adds guardrails for current-state questions
 - appends source coverage metadata
-- formats the final response for Slack
+- formats the final response for Slack, splitting a long answer into several blocks to stay within Slack's limits
 - posts the payload to the Slack `response_url`
 
-If the Slack post fails with a retryable network or HTTP-server problem, the task retries with a delay.
+If posting the answer fails with a retryable network or HTTP-server problem, the task retries with a delay.
+
+If the answer cannot be built (for example, retrieval or Claude fails, or Claude returns no text), the task makes one attempt to post a short message asking the user to try again. The message contains no error details. The task then fails without a retry, and the error is logged with the correlation ID.
 
 ---
 
@@ -109,7 +111,9 @@ At most five distinct queries are sent, in this order:
 
 - endpoint/architecture/table-style question: the first `retrieval_max_builtin_queries` built-in queries (default 2), then the model's queries, then the remaining built-in queries if slots are left
 - any other question: the model's queries, then the built-in ones
-- model output missing or invalid: built-in queries only
+- model output missing or invalid, or the Claude call failed (API error, connection error or timeout): built-in queries only
+
+This fallback keeps search available, but the query quality may be lower than with the model's queries.
 
 The question type is detected from:
 
