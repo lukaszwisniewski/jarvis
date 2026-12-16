@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 import time
 from urllib.parse import urlparse
@@ -13,6 +14,12 @@ from app.observability.metrics import TASK_DURATION, TASK_RETRIES
 from app.retrieval.pipeline import retrieve_context
 from app.slack.formatting import format_response
 from app.workers.celery_app import celery_app
+
+logger = logging.getLogger(__name__)
+
+FAILURE_MESSAGE = (
+    "Sorry, I couldn't answer this question right now. Please try again in a moment."
+)
 
 
 def _source_counts_from_context(context: str) -> dict[str, int]:
@@ -148,9 +155,39 @@ def _build_context(query: str, scope: str | None) -> str:
     return asyncio.run(retrieve_context(query, scope=scope))
 
 
+def _build_payload(query: str, scope: str | None, user_id: str) -> dict:
+    """Gather evidence, write the answer and format it for Slack."""
+    # Run the async retrieval (pipeline or agent) in a synchronous context
+    context = _build_context(query, scope)
+    answer = build_endpoint_inventory_response(query=query, context=context)
+    if not answer:
+        answer = ask_llm(query=query, context=context)
+    answer = _append_current_state_guardrail(
+        answer=answer, query=query, context=context
+    )
+    answer = _append_source_footer(answer=answer, context=context)
+    return format_response(query=query, answer=answer, user_id=user_id)
+
+
 def _slack_client() -> httpx.Client:
     """HTTP client for the Slack POST (a seam for tests to add a transport)."""
     return httpx.Client()
+
+
+def _post_to_slack(response_url: str, payload: dict) -> None:
+    with _slack_client() as client:
+        response = client.post(url=response_url, json=payload, timeout=10)
+        response.raise_for_status()
+
+
+def _post_failure_message(response_url: str) -> None:
+    """Tell the user that there is no answer. One attempt; never raises."""
+    payload = {"response_type": "ephemeral", "text": FAILURE_MESSAGE}
+    try:
+        _post_to_slack(response_url, payload)
+    except Exception as exc:
+        # Only the type: the exception text contains the response URL.
+        logger.error("could not post the failure message: %s", type(exc).__name__)
 
 
 # Delay before retrying a failed Slack POST. A retry reruns the whole task.
@@ -184,7 +221,8 @@ def process_jarvis_query(
 
     The task executes in the Celery worker, runs the async retrieval pipeline in a
     synchronous context, optionally uses the endpoint inventory response path, and
-    posts the final formatted payload back to Slack.
+    posts the final formatted payload back to Slack. If there is no answer to
+    post, the user gets a short failure message instead.
 
     Args:
         self: Celery task instance.
@@ -196,43 +234,36 @@ def process_jarvis_query(
     Raises:
         CeleryRetry: Retries the task when the Slack post fails with a 5xx status,
             timeout, or network error.
+        Exception: Whatever stopped the answer from being built. It is not
+            retried; Celery logs it with the correlation ID.
     """
     mode = "agent" if settings.agent_mode else "pipeline"
     start = time.perf_counter()
     outcome = "failure"
     try:
-        # Run the async retrieval (pipeline or agent) in a synchronous context
-        context = _build_context(query, scope)
-        answer = build_endpoint_inventory_response(query=query, context=context)
-        if not answer:
-            answer = ask_llm(query=query, context=context)
-        answer = _append_current_state_guardrail(
-            answer=answer, query=query, context=context
-        )
-        answer = _append_source_footer(answer=answer, context=context)
-        payload = format_response(
-            query=query,
-            answer=answer,
-            user_id=user_id,
-        )
-
-        with _slack_client() as client:
-            response = client.post(url=response_url, json=payload, timeout=10)
-            response.raise_for_status()
-        outcome = "success"
-    except httpx.HTTPStatusError as exc:
-        if exc.response.status_code < 500:
+        try:
+            payload = _build_payload(query, scope, user_id)
+        except Exception:
+            _post_failure_message(response_url)
             raise
-        retry = _retry(self, exc, "slack_5xx")
-        outcome = "retry"
-        raise retry
-    except httpx.TimeoutException as exc:
-        retry = _retry(self, exc, "slack_timeout")
-        outcome = "retry"
-        raise retry
-    except httpx.NetworkError as exc:
-        retry = _retry(self, exc, "slack_network")
-        outcome = "retry"
-        raise retry
+
+        # Only the POST of the answer is retried, so only it is in this try.
+        try:
+            _post_to_slack(response_url, payload)
+            outcome = "success"
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code < 500:
+                raise
+            retry = _retry(self, exc, "slack_5xx")
+            outcome = "retry"
+            raise retry
+        except httpx.TimeoutException as exc:
+            retry = _retry(self, exc, "slack_timeout")
+            outcome = "retry"
+            raise retry
+        except httpx.NetworkError as exc:
+            retry = _retry(self, exc, "slack_network")
+            outcome = "retry"
+            raise retry
     finally:
         TASK_DURATION.labels(mode, outcome).observe(time.perf_counter() - start)
