@@ -5,6 +5,7 @@ import re
 import httpx
 
 from app.config import settings
+from app.connectors.github_archive import search_archives
 from app.connectors.http_retry import DEFAULT_TIMEOUT, request_with_retry
 from app.observability.metrics import SOURCE_QUERY_ERRORS
 from app.retrieval.snippets import extract_anchor_snippet, extract_density_snippet
@@ -35,14 +36,14 @@ class GitHubConnector:
                 tokens.add(token[:-1])
         return tokens
 
-    async def search(
-        self,
-        queries: list[str],
-        repos: list[str],
-        allowed_extensions: list[str] | None = None,
-        extension_scores: dict[str, int] | None = None,
-    ) -> list[dict]:
+    async def _search_api(
+        self, queries: list[str], repos: list[str]
+    ) -> tuple[list[dict], bool]:
+        """Run code search for each query.
 
+        Returns the items, and True if every search returned 0 results with
+        incomplete_results set (GitHub may not be able to see the repository).
+        """
         repo_query = " ".join(f"repo:{repo}" for repo in repos)
         repo_query = repo_query.strip()
 
@@ -54,9 +55,12 @@ class GitHubConnector:
         }
 
         all_results = []
+        searches = queries[:5]
+        incomplete = 0
+        empty_and_incomplete = 0
 
         async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT) as client:
-            for query in queries[:5]:
+            for query in searches:
                 try:
                     params = {
                         "q": " ".join(
@@ -76,6 +80,10 @@ class GitHubConnector:
                     response.raise_for_status()
                     data = response.json()
                     all_results.extend(data.get("items", []))
+                    if data.get("incomplete_results"):
+                        incomplete += 1
+                        if data.get("total_count", 0) == 0:
+                            empty_and_incomplete += 1
                     logger.debug(
                         "github query '%s' returned %s results",
                         query,
@@ -90,11 +98,47 @@ class GitHubConnector:
                     logger.warning("github query failed: %s", type(exc).__name__)
                     logger.debug("github query '%s' failed", query, exc_info=True)
 
+        if incomplete:
+            logger.warning(
+                "github search results may be incomplete for %s of %s queries "
+                "(for example, the repository may not be indexed)",
+                incomplete,
+                len(searches),
+            )
+        return all_results, bool(searches) and empty_and_incomplete == len(searches)
+
+    async def search(
+        self,
+        queries: list[str],
+        repos: list[str],
+        allowed_extensions: list[str] | None = None,
+        extension_scores: dict[str, int] | None = None,
+    ) -> list[dict]:
         _allowed_extensions = tuple(
             allowed_extensions
             if allowed_extensions is not None
             else settings.github_allowed_extensions
         )
+
+        mode = settings.github_search_mode
+        all_results: list[dict] = []
+        use_archive = mode == "archive"
+        if not use_archive:
+            all_results, api_is_blind = await self._search_api(queries, repos)
+            use_archive = mode == "auto" and api_is_blind
+        if use_archive:
+            all_results = await search_archives(
+                queries=queries[:5],
+                repos=repos,
+                allowed_extensions=_allowed_extensions,
+                token=settings.github_token,
+            )
+        logger.info(
+            "github search used: %s (GITHUB_SEARCH_MODE=%s)",
+            "archive" if use_archive else "api",
+            mode,
+        )
+
         _extension_scores = (
             extension_scores
             if extension_scores is not None
@@ -140,7 +184,7 @@ class GitHubConnector:
             )
 
         selected_results = filtered_results
-        if not selected_results:
+        if not selected_results and unfiltered_results:
             logger.warning(
                 "no github results matched allowed extensions=%s; "
                 "falling back to unfiltered results",

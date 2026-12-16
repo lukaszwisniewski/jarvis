@@ -173,6 +173,8 @@ The main settings include:
 | `GITHUB_REPOS` | Default GitHub repositories to search; if empty, code search is not restricted to any repository |
 | `GITHUB_CF_REPOS`, `GITHUB_PY_REPOS` | Optional repository lists for the `cf` / `py` scope prefixes |
 | `GITHUB_*_ALLOWED_EXTENSIONS`, `GITHUB_*_EXTENSION_SCORES` | Optional file-extension filters and ranking weights (default, `CF` and `PY` profiles) |
+| `GITHUB_SEARCH_MODE` | `auto` (default), `api` or `archive`; see [GitHub archive search](#github-archive-search) |
+| `GITHUB_ARCHIVE_MAX_MB`, `GITHUB_ARCHIVE_MAX_EXTRACTED_MB` | Limits per repository archive: compressed download (default 20) and unpacked content (default 100) |
 | `JIRA_TOKEN`, `JIRA_BASE_URL`, `JIRA_EMAIL` | Jira connection settings (Atlassian Cloud REST API v3) |
 | `CONFLUENCE_BASE_URL` | Confluence site root, without `/wiki`; authenticates with the Jira email and token; empty disables Confluence |
 | `REDIS_URL` | Celery broker/backend URL |
@@ -182,6 +184,25 @@ The main settings include:
 List and mapping values must be written as JSON, for example `GITHUB_REPOS=["your-org/your-repo"]` or `RETRIEVAL_SOURCE_CAPS={"github": 6, "jira": 3, "confluence": 1}`. Comma-separated values are not parsed by the settings loader.
 
 See [`.env.example`](.env.example) for all supported keys, defaults and formats. Keep real credentials in `.env` or your secret manager; never commit them.
+
+### GitHub archive search
+
+GitHub code search does not cover every repository. For some, it answers every query with HTTP 200, 0 results and `incomplete_results: true`, even for words that are in the code. This repository behaved that way when the fallback was added.
+
+`GITHUB_SEARCH_MODE` controls what happens then:
+
+- `auto` (default): use code search. If **every** search for a question returns 0 results with `incomplete_results: true`, search the repository archives instead.
+- `api`: code search only.
+- `archive`: always search the archives.
+
+Archive search downloads the default branch of each configured repository, reads it in memory (nothing is written to disk) and looks for the query words in files with an allowed extension. It only picks candidates, up to 15 files per query. They then go through the same ranking and caps as code search results.
+
+Limits:
+
+- An archive over `GITHUB_ARCHIVE_MAX_MB` or `GITHUB_ARCHIVE_MAX_EXTRACTED_MB` is abandoned as soon as the limit is passed. That repository returns no archive results, a warning is logged, and other repositories still work.
+- Each worker process keeps an archive in memory for 10 minutes, so answers can be up to 10 minutes behind the repository. Memory use grows with repository size, number of repositories and number of worker processes.
+- In `auto` mode with several repositories, results from one are enough to stay on code search, even if another is not covered. Use `archive` mode in that case.
+- It needs `GITHUB_REPOS` (or the list for the scope in use) to be set, and searches only the default branch.
 
 ## Tests and code quality
 
