@@ -3,6 +3,7 @@ import logging
 import httpx
 
 from app.config import settings
+from app.connectors.atlassian_query import build_text_search
 from app.connectors.http_retry import DEFAULT_TIMEOUT, request_with_retry
 
 logger = logging.getLogger(__name__)
@@ -19,16 +20,19 @@ class ConfluenceConnector:
         if not self.CONFLUENCE_BASE_URL:
             return []
 
+        text_search = build_text_search(query)
+        if not text_search:
+            return []
+
         url = f"{self.CONFLUENCE_BASE_URL}/wiki/rest/api/search"
 
         headers = {
             "Accept": "application/json",
         }
 
-        safe_query = query.replace('"', '\\"').replace("\n", " ").strip()
-
         params = {
-            "cql": f'text ~ "{safe_query}" AND type = "page"',
+            # The brackets make the page filter apply to every OR-ed word.
+            "cql": f'({text_search}) AND type = "page"',
             "limit": 5,
             "expand": "content.space,content.version",
         }
