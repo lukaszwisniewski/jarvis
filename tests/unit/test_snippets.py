@@ -60,10 +60,22 @@ def default_limit(monkeypatch) -> None:
     monkeypatch.setattr(settings, "github_snippet_max_chars", LIMIT)
 
 
-async def needle_snippet(content: str, path: str = "app/example.py") -> str:
+async def needle_snippet(
+    content: str, path: str = "app/example.py", window: int = 500
+) -> str:
     return await GitHubConnector().build_snippet(
-        content=content, queries=["needle"], path=path
+        content=content, queries=["needle"], path=path, window=window
     )
+
+
+async def selected_definition(content: str) -> str:
+    """Return the definition that is selected, without any code next to it.
+
+    With a window of 1 character the line window is only the matching line,
+    so everything else in the snippet comes from the selected definition.
+    """
+    snippet = await needle_snippet(content, window=1)
+    return snippet.removeprefix("...\n").removesuffix("\n...")
 
 
 def filler(name: str, lines: int = 60) -> str:
@@ -72,7 +84,7 @@ def filler(name: str, lines: int = 60) -> str:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("keyword", ["def", "async def"])
-async def test_function_is_returned_whole_with_its_decorators(keyword) -> None:
+async def test_function_is_included_whole_with_its_decorators(keyword) -> None:
     function = (
         "@first\n@second(\n    option=1,\n)\n"
         f"{keyword} target(value):\n"
@@ -81,30 +93,62 @@ async def test_function_is_returned_whole_with_its_decorators(keyword) -> None:
     )
     assert 1000 < len(function) <= LIMIT
 
-    snippet = await needle_snippet(f"{filler('a')}\n\n{function}\n\n\n{filler('b')}")
+    content = f"{filler('a')}\n\n{function}\n\n\n{filler('b')}"
 
-    assert snippet == function
+    assert await selected_definition(content) == function
+    snippet = await needle_snippet(content)
+    assert function in snippet
+    assert_whole_lines(snippet, content)
+    assert len(snippet) <= LIMIT
+
+
+@pytest.mark.asyncio
+async def test_small_definition_keeps_the_code_next_to_it() -> None:
+    reserve = "def reserve_stock(items):\n    needle(items)"
+    release = "def release_stock(order_id):\n    restock(order_id)"
+    content = f"import redis\n\n\n{reserve}\n\n\n{release}\n"
+
+    assert await selected_definition(content) == reserve
+    assert await needle_snippet(content) == content
+
+
+@pytest.mark.asyncio
+async def test_definition_is_alone_when_the_code_next_to_it_does_not_fit(
+    monkeypatch,
+) -> None:
+    function = "def target():\n    return 'needle'\n" + "    padding = 1\n" * 60
+    function = function.rstrip("\n")
+    content = f"{filler('a')}\n{function}\n\n{filler('b')}"
+
+    both = await needle_snippet(content)
+    assert function in both
+    assert len(both) > len(function) + 400
+
+    monkeypatch.setattr(settings, "github_snippet_max_chars", len(both))
+    assert await needle_snippet(content) == both
+    monkeypatch.setattr(settings, "github_snippet_max_chars", len(both) - 1)
+    assert await needle_snippet(content) == function
 
 
 @pytest.mark.asyncio
 async def test_position_on_a_decorator_selects_its_function() -> None:
     function = "@needle\ndef target():\n    return 1"
 
-    assert await needle_snippet(f"import os\n\n{function}\n") == function
+    assert await selected_definition(f"import os\n\n{function}\n") == function
 
 
 @pytest.mark.asyncio
-async def test_method_is_returned_without_its_class() -> None:
+async def test_method_is_selected_instead_of_its_class() -> None:
     method = "    @property\n    def target(self):\n        return 'needle'"
     content = (
         f"class Box:\n    size = 1\n\n{method}\n\n    def other(self):\n        pass\n"
     )
 
-    assert await needle_snippet(content) == method
+    assert await selected_definition(content) == method
 
 
 @pytest.mark.asyncio
-async def test_nested_function_returns_the_outer_method() -> None:
+async def test_nested_function_selects_the_outer_method() -> None:
     method = (
         "    def outer(self):\n"
         "        def inner():\n"
@@ -113,17 +157,19 @@ async def test_nested_function_returns_the_outer_method() -> None:
     )
     content = f"class Box:\n{method}\n\n    def other(self):\n        pass\n"
 
-    assert await needle_snippet(content) == method
+    assert await selected_definition(content) == method
 
 
 @pytest.mark.asyncio
-async def test_class_body_outside_methods_returns_the_class() -> None:
+async def test_class_body_outside_methods_selects_the_class() -> None:
     box = (
         "@dataclass\nclass Box:\n    size = 'needle'\n\n"
         "    def area(self):\n        return 1"
     )
 
-    assert await needle_snippet(f"import os\n\n\n{box}\n\n\n{filler('b')}") == box
+    content = f"import os\n\n\n{box}\n\n\n{filler('b')}"
+
+    assert await selected_definition(content) == box
 
 
 @pytest.mark.asyncio
@@ -196,9 +242,9 @@ async def test_one_line_longer_than_the_limit_is_cut_around_the_match() -> None:
 async def test_windows_line_endings_do_not_shift_the_definition() -> None:
     content = f"{filler('a')}\ndef target():\n    return 'needle'\n\n{filler('b')}"
 
-    snippet = await needle_snippet(content.replace("\n", "\r\n"))
+    selected = await selected_definition(content.replace("\n", "\r\n"))
 
-    assert snippet == "def target():\r\n    return 'needle'"
+    assert selected.rstrip("\r") == "def target():\r\n    return 'needle'"
 
 
 @pytest.mark.asyncio

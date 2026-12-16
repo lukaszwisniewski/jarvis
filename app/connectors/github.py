@@ -252,8 +252,8 @@ class GitHubConnector:
         """
         Extracts a snippet from content by finding the region with the
         highest density of query keywords, rather than the first occurrence
-        of any single keyword. The snippet then covers the whole definition
-        around that position, or whole lines if that is not possible.
+        of any single keyword. The snippet is cut at line ends and, for Python,
+        extended to the whole definition around that position if it fits.
         """
         max_chars = settings.github_snippet_max_chars
         query_text = " ".join(queries).lower()

@@ -45,8 +45,8 @@ class Settings(BaseSettings):
     github_archive_max_mb: int = Field(default=20, ge=1)
     github_archive_max_extracted_mb: int = Field(default=100, ge=1)
 
-    # Longest snippet per GitHub file. A function that fits is returned whole;
-    # a longer one is cut at line ends.
+    # Longest snippet per GitHub file. It holds the whole function if that fits,
+    # plus the code next to it if both fit; otherwise it is cut at line ends.
     github_snippet_max_chars: int = Field(default=2400, ge=100)
 
     # Profile-specific settings used by auto-detection in GitHubProvider.

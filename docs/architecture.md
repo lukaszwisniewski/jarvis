@@ -144,9 +144,10 @@ Behavior details:
 Each GitHub file is reduced to one snippet by `build_snippet()` in [app/connectors/github.py](../app/connectors/github.py), using [app/retrieval/snippets.py](../app/retrieval/snippets.py). Questions about endpoints or a named class have their own rules, tried first. All other snippets are built in two steps:
 
 1. Choose a position: the keyword match with the most different query keywords around it. If several are equal, the earliest one wins, so the same input always gives the same snippet.
-2. Choose the boundaries:
-   - in a `.py` file, the whole function or method containing that position, including decorators. A nested function counts as part of its outer function. Outside any method, it is the whole top-level class;
-   - if there is no such definition, it is longer than `github_snippet_max_chars` (default 2400), the file cannot be parsed, or it is another file type: about 500 characters on each side of the position, cut at line ends and never longer than the limit.
+2. Choose the boundaries. The base is a window of about 500 characters on each side of the position, cut at line ends. In a `.py` file it is combined with the whole function or method containing the position, including decorators. (A nested function counts as part of its outer function; outside any method, it is the whole top-level class.) The first option that fits in `github_snippet_max_chars` (default 2400) is used:
+   - the window and the whole definition together, so a small function keeps the code next to it;
+   - the whole definition alone;
+   - the window alone, trimmed to the limit if needed. This is also used for other file types, for files that cannot be parsed, and for positions outside any definition.
 
 If no keyword matches, the snippet is the start of the file. The limits of this approach are listed in [known-issues.md](known-issues.md).
 
