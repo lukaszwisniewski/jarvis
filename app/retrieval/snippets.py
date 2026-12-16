@@ -48,6 +48,9 @@ def extract_density_snippet(
         trimmed = fallback[:last_newline] if last_newline != -1 else fallback
         return trimmed, None, 0, len(keywords)
 
+    # Set order differs between processes, so fix the order here. Earliest first
+    # also means that the earliest position wins when counts are equal.
+    candidate_positions.sort()
     best_pos = candidate_positions[0]
     best_count = 0
 
