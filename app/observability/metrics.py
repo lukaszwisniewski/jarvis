@@ -81,7 +81,7 @@ HTTP_TIMEOUTS = Counter(
 LLM_REQUEST_DURATION = Histogram(
     "jarvis_llm_request_duration_seconds",
     "Claude call latency. mode: query_generation, synthesis or agent_decide; "
-    "outcome: success or error.",
+    "outcome: success, error or empty (a reply without any text).",
     ["mode", "outcome"],
     buckets=_SLOW_BUCKETS,
 )

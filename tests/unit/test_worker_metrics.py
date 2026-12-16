@@ -95,7 +95,7 @@ async def test_final_timeout_counts_timeout_but_not_retry() -> None:
 @patch.object(settings, "llm_stub_mode", False)
 def test_llm_duration_and_tokens_are_counted() -> None:
     message = SimpleNamespace(
-        content=[SimpleNamespace(text="answer")],
+        content=[SimpleNamespace(type="text", text="answer")],
         usage=SimpleNamespace(input_tokens=11, output_tokens=7),
     )
     fake = MagicMock()
@@ -147,7 +147,12 @@ def test_llm_error_is_counted() -> None:
 
 @patch.object(settings, "agent_mode", False)
 @patch("app.workers.tasks._build_context", side_effect=RuntimeError("retrieval broke"))
-def test_task_failure_is_counted(mock_build_context) -> None:
+def test_task_failure_is_counted(mock_build_context, monkeypatch) -> None:
+    # The task posts a failure message; keep it inside the process.
+    transport = httpx.MockTransport(lambda request: httpx.Response(200))
+    monkeypatch.setattr(
+        "app.workers.tasks._slack_client", lambda: httpx.Client(transport=transport)
+    )
     before = sample(
         "jarvis_task_duration_seconds_count", mode="pipeline", outcome="failure"
     )

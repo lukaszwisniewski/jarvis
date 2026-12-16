@@ -2,10 +2,22 @@ import json
 import logging
 import re
 
+import anthropic
+
 from app.config import settings
 from app.llm.client import ask_llm
+from app.llm.errors import EmptyModelResponse
 
 logger = logging.getLogger(__name__)
+
+# Built-in queries can replace the LLM's when Claude is unavailable or has no
+# answer. Anything else, such as a missing API key, is a bug and propagates.
+_FALLBACK_ERRORS = (
+    EmptyModelResponse,
+    anthropic.APIStatusError,
+    anthropic.APIConnectionError,
+    anthropic.APITimeoutError,
+)
 
 
 def _extract_keywords(query: str) -> list[str]:
@@ -63,6 +75,38 @@ def _deterministic_queries(query: str) -> list[str]:
     return deduped[:5]
 
 
+def _llm_queries(prompt: str) -> list[str]:
+    """Ask the fast model for queries; [] means "use the built-in ones"."""
+    try:
+        response = ask_llm(query=prompt, fast=True)
+    except _FALLBACK_ERRORS as exc:
+        status = getattr(exc, "status_code", None)
+        logger.warning(
+            "query generation failed, using built-in queries only: %s%s",
+            type(exc).__name__,
+            f" (HTTP {status})" if status else "",
+        )
+        return []
+
+    # DEBUG: contains text derived from the user's question.
+    logger.debug(
+        "raw llm query response: %s",
+        response,
+    )
+
+    cleaned = response.replace("```json", "").replace("```", "").strip()
+    try:
+        loaded = json.loads(cleaned)
+    except json.JSONDecodeError:
+        logger.warning(
+            "query generation JSON parse failed, using deterministic fallback"
+        )
+        return []
+    if not isinstance(loaded, list):
+        return []
+    return [str(item).strip() for item in loaded if str(item).strip()]
+
+
 def generate_queries(
     query: str,
 ) -> list[str]:
@@ -82,26 +126,7 @@ Question:
 {query}
 """
 
-    response = ask_llm(query=prompt, fast=True)
-
-    # DEBUG: contains text derived from the user's question.
-    logger.debug(
-        "raw llm query response: %s",
-        response,
-    )
-
-    cleaned = response.replace("```json", "").replace("```", "").strip()
-
-    llm_queries: list[str] = []
-    try:
-        loaded = json.loads(cleaned)
-        if isinstance(loaded, list):
-            llm_queries = [str(item).strip() for item in loaded if str(item).strip()]
-    except json.JSONDecodeError:
-        logger.warning(
-            "query generation JSON parse failed, using deterministic fallback"
-        )
-
+    llm_queries = _llm_queries(prompt)
     fallback_queries = _deterministic_queries(query)
     endpoint_keywords = set(settings.retrieval_endpoint_intent_keywords)
     architecture_keywords = set(settings.retrieval_architecture_intent_keywords)

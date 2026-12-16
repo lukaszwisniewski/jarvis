@@ -1,6 +1,7 @@
 """Shared fixtures: a real Celery worker on the in-memory broker, and a fake
 Slack endpoint served by httpx.MockTransport. Nothing leaves the process."""
 
+import json
 import logging
 import time
 from collections.abc import Callable
@@ -43,6 +44,7 @@ class FakeSlack:
     def __init__(self) -> None:
         self.scripts: dict[str, list] = {}
         self.posts: list[str] = []
+        self.bodies: list[dict] = []
 
     def script(self, url: str, *outcomes) -> str:
         self.scripts[url] = list(outcomes)
@@ -51,6 +53,7 @@ class FakeSlack:
     def handle(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         self.posts.append(url)
+        self.bodies.append(json.loads(request.content))
         outcome = self.scripts[url].pop(0)
         if isinstance(outcome, Exception):
             raise outcome
