@@ -103,9 +103,15 @@ The retrieval orchestration lives in [app/retrieval/pipeline.py](../app/retrieva
 The query generator in [app/retrieval/query_generator.py](../app/retrieval/query_generator.py) does two things:
 
 1. requests a small set of code-oriented search queries from the LLM using `ask_llm(..., fast=True)`
-2. falls back to deterministic heuristics when the model output is invalid or the query appears to be an endpoint/architecture/table-style question
+2. builds deterministic ("built-in") queries from the question
 
-The fallback logic looks at:
+At most five distinct queries are sent, in this order:
+
+- endpoint/architecture/table-style question: the first `retrieval_max_builtin_queries` built-in queries (default 2), then the model's queries, then the remaining built-in queries if slots are left
+- any other question: the model's queries, then the built-in ones
+- model output missing or invalid: built-in queries only
+
+The question type is detected from:
 
 - endpoint terms such as `endpoint`, `route`, and `api`
 - architecture terms such as `flow`, `process`, `architecture`, and `worker`
@@ -186,6 +192,7 @@ The settings system uses Pydantic `BaseSettings` and loads values from environme
 Examples of tunables include:
 
 - `retrieval_source_caps`
+- `retrieval_max_builtin_queries`
 - `retrieval_endpoint_intent_keywords`
 - `retrieval_architecture_intent_keywords`
 - `retrieval_table_intent_keywords`

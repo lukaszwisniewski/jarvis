@@ -179,6 +179,7 @@ The main settings include:
 | `CONFLUENCE_BASE_URL` | Confluence site root, without `/wiki`; authenticates with the Jira email and token; empty disables Confluence |
 | `REDIS_URL` | Celery broker/backend URL |
 | `RETRIEVAL_SOURCE_CAPS` | Maximum number of results retained per source |
+| `RETRIEVAL_MAX_BUILTIN_QUERIES` | Built-in queries sent before the LLM's when a question matches an intent (default 2) |
 | `RETRIEVAL_*_KEYWORDS` | Terms used by retrieval intent and query preprocessing |
 
 List and mapping values must be written as JSON, for example `GITHUB_REPOS=["your-org/your-repo"]` or `RETRIEVAL_SOURCE_CAPS={"github": 6, "jira": 3, "confluence": 1}`. Comma-separated values are not parsed by the settings loader.

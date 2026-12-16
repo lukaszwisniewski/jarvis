@@ -92,6 +92,9 @@ class Settings(BaseSettings):
         "jira": 3,
         "confluence": 1,
     }
+    # How many built-in queries go before the LLM's when a question matches an
+    # intent below. At most 5 queries are sent, so a high value crowds out the LLM.
+    retrieval_max_builtin_queries: int = Field(default=2, ge=0)
     retrieval_endpoint_intent_keywords: list[str] = [
         "endpoint",
         "route",
