@@ -8,7 +8,11 @@ from app.config import settings
 from app.connectors.github_archive import search_archives
 from app.connectors.http_retry import DEFAULT_TIMEOUT, request_with_retry
 from app.observability.metrics import SOURCE_QUERY_ERRORS
-from app.retrieval.snippets import extract_anchor_snippet, extract_density_snippet
+from app.retrieval.snippets import (
+    extract_anchor_snippet,
+    extract_bounded_snippet,
+    extract_density_snippet,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -248,8 +252,10 @@ class GitHubConnector:
         """
         Extracts a snippet from content by finding the region with the
         highest density of query keywords, rather than the first occurrence
-        of any single keyword.
+        of any single keyword. The snippet then covers the whole definition
+        around that position, or whole lines if that is not possible.
         """
+        max_chars = settings.github_snippet_max_chars
         query_text = " ".join(queries).lower()
 
         # Endpoint inventory questions benefit from explicit route decorators
@@ -290,7 +296,7 @@ class GitHubConnector:
             content=content,
             queries=queries,
             window=window,
-            fallback_length=1000,
+            fallback_length=min(1000, max_chars),
             max_occurrences_per_keyword=5,
             prefix="...\n",
             suffix="\n...",
@@ -302,6 +308,13 @@ class GitHubConnector:
                 best_pos,
                 best_count,
                 keyword_count,
+            )
+            return extract_bounded_snippet(
+                content=content,
+                path=path,
+                position=best_pos,
+                window=window,
+                max_chars=max_chars,
             )
 
         return snippet

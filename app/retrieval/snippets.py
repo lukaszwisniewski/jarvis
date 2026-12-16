@@ -1,3 +1,12 @@
+import ast
+import re
+import warnings
+
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_DEFINITIONS = (*_FUNCTIONS, ast.ClassDef)
+_LINE_BREAK_RE = re.compile(r"\r\n|\r|\n")  # the line breaks Python itself counts
+
+
 def extract_keywords(queries: list[str]) -> set[str]:
     keywords: set[str] = set()
     for query in queries:
@@ -113,3 +122,112 @@ def extract_anchor_snippet(
         snippet = snippet + suffix
 
     return snippet[:max_length]
+
+
+def extract_bounded_snippet(
+    content: str,
+    path: str,
+    position: int,
+    window: int,
+    max_chars: int,
+    prefix: str = "...\n",
+    suffix: str = "\n...",
+) -> str:
+    """Return the code around a position, cut at sensible boundaries.
+
+    For a Python file this is the whole function, method or class containing
+    the position. If there is none, or it is longer than max_chars, and for
+    every other file type, it is a window of whole lines. The result, including
+    the markers for left-out text, is never longer than max_chars.
+    """
+    if path.lower().endswith(".py"):
+        definition = _enclosing_definition(content, position)
+        if definition and len(definition) <= max_chars:
+            return definition
+
+    return _line_window(content, position, window, max_chars, prefix, suffix)
+
+
+def _first_line(node: ast.stmt) -> int:
+    """First line of a definition, counting its decorators."""
+    return min([node.lineno, *(d.lineno for d in node.decorator_list)])
+
+
+def _enclosing_definition(content: str, position: int) -> str | None:
+    """Return the source of the definition containing the position, if any.
+
+    A function or method wins over its class; a function nested in another
+    function is part of its parent.
+    """
+    try:
+        with warnings.catch_warnings():
+            # Parsing may warn about the file's own code, e.g. a bad escape.
+            warnings.simplefilter("ignore")
+            tree = ast.parse(content)
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+
+    line_starts = [0, *(m.end() for m in _LINE_BREAK_RE.finditer(content))]
+    line = sum(1 for start in line_starts if start <= position)
+
+    def containing(body: list[ast.stmt]) -> ast.stmt | None:
+        for node in body:
+            if isinstance(node, _DEFINITIONS):
+                if _first_line(node) <= line <= node.end_lineno:
+                    return node
+        return None
+
+    top_level = node = containing(tree.body)
+    while isinstance(node, ast.ClassDef):
+        node = containing(node.body)
+    found = node or top_level
+    if found is None:
+        return None
+
+    start = line_starts[_first_line(found) - 1]
+    end = line_starts[found.end_lineno] if found.end_lineno < len(line_starts) else None
+    return content[start:end].rstrip("\r\n")
+
+
+def _line_window(
+    content: str,
+    position: int,
+    window: int,
+    max_chars: int,
+    prefix: str,
+    suffix: str,
+) -> str:
+    """Return the window around a position, extended or trimmed to whole lines."""
+
+    def render(start: int, end: int) -> str:
+        return (
+            (prefix if start > 0 else "")
+            + content[start:end]
+            + (suffix if end < len(content) else "")
+        )
+
+    def line_end(index: int) -> int:
+        newline = content.find("\n", index)
+        return len(content) if newline == -1 else newline
+
+    start = content.rfind("\n", 0, max(0, position - window)) + 1
+    end = line_end(min(len(content), position + window))
+
+    # Too long: drop whole lines, always from the side that reaches further
+    # from the position, and never the line that holds the position.
+    while len(render(start, end)) > max_chars:
+        next_start = content.find("\n", start, position) + 1
+        previous_end = content.rfind("\n", position, end)
+        if next_start and (position - start >= end - position or previous_end == -1):
+            start = next_start
+        elif previous_end != -1:
+            end = previous_end
+        else:
+            break
+
+    if len(render(start, end)) > max_chars:
+        # This one line is longer than the limit, so it has to be cut.
+        room = max(0, max_chars - len(prefix) - len(suffix))
+        start = max(start, min(position - room // 2, end - room))
+        end = start + room
+    return render(start, end)
