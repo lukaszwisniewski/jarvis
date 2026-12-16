@@ -121,3 +121,15 @@ async def test_rejected_query_fails_the_run(monkeypatch) -> None:
         with fake_search_backend():
             # The provider catches the error and returns no results.
             assert await JiraProvider().search(["redis"]) == []
+
+
+def test_missing_limit_fails_loudly(backend) -> None:
+    for url, params in [
+        (f"{JIRA_BASE_URL}/rest/api/3/search/jql", {"jql": 'text ~ "redis"'}),
+        (
+            f"{CONFLUENCE_BASE_URL}/wiki/rest/api/search",
+            {"cql": f'text ~ "redis"{PAGE}'},
+        ),
+    ]:
+        with pytest.raises(AssertionError, match="expects the parameter"):
+            backend.handle(httpx.Request("GET", url, params=params))

@@ -134,6 +134,7 @@ The providers currently wired into the system are:
 Behavior details:
 
 - Jira and Confluence are searched by keyword: each query becomes one `text ~ "word"` clause per keyword (at most 6), joined with `OR`, because a clause with several words only finds documents that contain all of them
+- each Jira or Confluence search fetches up to `jira_max_results` or `confluence_max_results` results (default 20); the APIs do not sort them by relevance, so JARVIS scores them itself before the caps below
 - provider exceptions are logged and ignored unless the exception is `asyncio.CancelledError`
 - successful results from each provider are normalized to the same score scale
 - GitHub results receive a small score bias so they rank slightly higher for code-centric questions
@@ -209,6 +210,7 @@ The settings system uses Pydantic `BaseSettings` and loads values from environme
 Examples of tunables include:
 
 - `github_snippet_max_chars`
+- `jira_max_results`, `confluence_max_results`
 - `retrieval_source_caps`
 - `retrieval_max_builtin_queries`
 - `retrieval_endpoint_intent_keywords`

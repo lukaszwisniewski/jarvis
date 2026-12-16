@@ -25,7 +25,7 @@ class JiraConnector:
 
         params = {
             "jql": jql,
-            "maxResults": 5,
+            "maxResults": settings.jira_max_results,
             "fields": "summary,description,status,assignee,comment",
         }
 

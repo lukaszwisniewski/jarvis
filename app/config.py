@@ -64,6 +64,12 @@ class Settings(BaseSettings):
 
     confluence_base_url: str = ""
 
+    # Results fetched per search query, before JARVIS scores them. The APIs do
+    # not sort by relevance, so a low value can cut the best match. Confluence
+    # also downloads each page found, so a high value makes it slower.
+    jira_max_results: int = Field(default=20, ge=1, le=50)
+    confluence_max_results: int = Field(default=20, ge=1, le=50)
+
     redis_url: str = "redis://localhost:6379/0"
 
     # Optional comma-separated list of allowed Slack user IDs (e.g. "U123,U456")
