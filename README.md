@@ -175,6 +175,7 @@ The main settings include:
 | `GITHUB_*_ALLOWED_EXTENSIONS`, `GITHUB_*_EXTENSION_SCORES` | Optional file-extension filters and ranking weights (default, `CF` and `PY` profiles) |
 | `GITHUB_SEARCH_MODE` | `auto` (default), `api` or `archive`; see [GitHub archive search](#github-archive-search) |
 | `GITHUB_ARCHIVE_MAX_MB`, `GITHUB_ARCHIVE_MAX_EXTRACTED_MB` | Limits per repository archive: compressed download (default 20) and unpacked content (default 100) |
+| `GITHUB_SNIPPET_MAX_CHARS` | Longest snippet per GitHub file (default 2400): the whole matching function with the code next to it, if it fits; endpoint lists and named-class lookups have their own limits |
 | `JIRA_TOKEN`, `JIRA_BASE_URL`, `JIRA_EMAIL` | Jira connection settings (Atlassian Cloud REST API v3) |
 | `CONFLUENCE_BASE_URL` | Confluence site root, without `/wiki`; authenticates with the Jira email and token; empty disables Confluence |
 | `REDIS_URL` | Celery broker/backend URL |
@@ -389,6 +390,10 @@ Per-source rows count only that source's relevant documents, but use their posit
 Caveats: the synthetic corpus and the labelled questions were generated with Claude Code and reviewed and approved by the project author, and they are small. The numbers detect regressions in this code. They are not a benchmark of retrieval quality on real repositories. Settings in a local `.env` (caps, keywords, extensions) change the results; the committed numbers use the defaults. After the first run, the fake backend was changed to split identifiers such as `payment_service` into separate words, as real search engines do; this raised overall recall@10 from 0.89 to 0.95.
 
 CI runs the eval and fails if overall recall@10 drops below 0.90. That gate was set just below the first measured value of 0.95.
+
+### Snippet eval
+
+`poetry run python -m eval.run_snippet_eval` checks whether the snippet for a file contains the complete function that a question is about. It uses eight fixed cases from this repository, read from git at a fixed commit, and makes no network calls. Currently 3 of 8 are covered (0 of 8 before snippets included whole functions); the rest are explained in [known issues](docs/known-issues.md).
 
 ### Optional: LLM-as-judge groundedness check
 

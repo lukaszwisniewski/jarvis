@@ -1,0 +1,53 @@
+{
+  "commit": "e9c980c1f5c23456d92497763e2df789c6ce3ba1",
+  "cases": [
+    {
+      "id": "s01",
+      "path": "app/api/webhooks/slack.py",
+      "definition": "slash_command",
+      "queries": ["slash command handler", "enqueue celery task", "apply_async error handling", "failed to enqueue task"]
+    },
+    {
+      "id": "s02",
+      "path": "app/retrieval/retrieval_service.py",
+      "definition": "rank_results",
+      "queries": ["rank results", "normalize scores", "github bias source caps", "sort by score top 10"]
+    },
+    {
+      "id": "s03",
+      "path": "app/retrieval/retrieval_service.py",
+      "definition": "retrieve",
+      "queries": ["retrieve providers concurrently", "asyncio gather return_exceptions", "retrieval provider failed"]
+    },
+    {
+      "id": "s04",
+      "path": "app/retrieval/query_generator.py",
+      "definition": "generate_queries",
+      "queries": ["generate search queries", "built-in queries fallback", "combined llm queries limit"]
+    },
+    {
+      "id": "s05",
+      "path": "app/llm/client.py",
+      "definition": "ask_llm",
+      "queries": ["ask_llm anthropic messages create", "synthesis model max_tokens", "llm call failed"]
+    },
+    {
+      "id": "s06",
+      "path": "app/connectors/http_retry.py",
+      "definition": "request_with_retry",
+      "queries": ["http retry backoff", "retry after header", "max attempts status code"]
+    },
+    {
+      "id": "s07",
+      "path": "app/workers/tasks.py",
+      "definition": "process_jarvis_query",
+      "queries": ["celery task process query", "task retry countdown", "post answer to slack response_url"]
+    },
+    {
+      "id": "s08",
+      "path": "app/connectors/github.py",
+      "definition": "GitHubConnector._search_api",
+      "queries": ["github code search", "search query repo qualifier", "incomplete_results total_count"]
+    }
+  ]
+}
