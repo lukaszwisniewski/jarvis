@@ -1,6 +1,7 @@
 import httpx
 
 from app.config import settings
+from app.connectors.atlassian_query import build_text_search
 from app.connectors.http_retry import DEFAULT_TIMEOUT, request_with_retry
 
 
@@ -12,16 +13,18 @@ class JiraConnector:
         query: str,
     ) -> list[dict]:
 
+        jql = build_text_search(query)
+        if not jql:
+            return []
+
         url = f"{self.JIRA_BASE_URL}/rest/api/3/search/jql"
 
         headers = {
             "Accept": "application/json",
         }
 
-        safe_query = query.replace('"', '\\"').replace("\n", " ").strip()
-
         params = {
-            "jql": f'text ~ "{safe_query}"',
+            "jql": jql,
             "maxResults": 5,
             "fields": "summary,description,status,assignee,comment",
         }

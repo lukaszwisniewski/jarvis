@@ -133,6 +133,7 @@ The providers currently wired into the system are:
 
 Behavior details:
 
+- Jira and Confluence are searched by keyword: each query becomes one `text ~ "word"` clause per keyword (at most 6), joined with `OR`, because a clause with several words only finds documents that contain all of them
 - provider exceptions are logged and ignored unless the exception is `asyncio.CancelledError`
 - successful results from each provider are normalized to the same score scale
 - GitHub results receive a small score bias so they rank slightly higher for code-centric questions

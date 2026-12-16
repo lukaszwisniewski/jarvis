@@ -372,7 +372,7 @@ It needs no credentials or network access. Unknown URLs fail instead of being re
 
 **What is measured:** the deterministic query fallback (query generation runs in stub mode), JARVIS's local re-scoring, per-source normalisation, GitHub bias, per-source caps and the final top-10 ranking.
 
-**What is not measured:** the quality of GitHub, Jira or Confluence search (the fake backend selects candidates with simple word overlap), LLM-generated queries, behaviour on real data, or answer quality.
+**What is not measured:** the quality of GitHub, Jira or Confluence search (the fake backend uses simple word matching, and for Jira and Confluence also the matching rules and result order measured on the real APIs), LLM-generated queries, behaviour on real data, or answer quality.
 
 ### Results
 
@@ -388,6 +388,8 @@ Current numbers from `eval/results/retrieval.json`: 20 questions over 19 GitHub 
 Per-source rows count only that source's relevant documents, but use their positions in the final merged ranking. The low Jira and Confluence MRR reflects the deliberate GitHub bias and the default cap of one Confluence result. The misses come from the query fallback. After question words were added to its stopwords, q08 ("How is the service deployed to production?") lost `confluence:1004`, and the fallback can still pick a verb such as "store" as the database entity.
 
 Caveats: the synthetic corpus and the labelled questions were generated with Claude Code and reviewed and approved by the project author, and they are small. The numbers detect regressions in this code. They are not a benchmark of retrieval quality on real repositories. Settings in a local `.env` (caps, keywords, extensions) change the results; the committed numbers use the defaults. After the first run, the fake backend was changed to split identifiers such as `payment_service` into separate words, as real search engines do; this raised overall recall@10 from 0.89 to 0.95.
+
+The fake backend was later made stricter to match the real Jira and Confluence APIs, where a search text finds only documents that contain all of its words. This showed that the earlier Jira and Confluence numbers were too optimistic: with the search JARVIS used then, the stricter eval gives recall@10 of only 0.33 for Jira (reported as 1.00) and 0.18 for Confluence (reported as 0.82). JARVIS now searches for each keyword separately, which brings both back to the values in the table.
 
 CI runs the eval and fails if overall recall@10 drops below 0.90. That gate was set just below the first measured value of 0.95.
 

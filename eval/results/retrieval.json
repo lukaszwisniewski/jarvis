@@ -60,9 +60,9 @@
       ],
       "ranked": [
         "github:app/api/orders.py",
-        "jira:ORD-104",
-        "jira:ORD-105",
         "jira:ORD-106",
+        "jira:ORD-105",
+        "jira:ORD-104",
         "confluence:1001",
         "github:app/api/auth.py",
         "github:app/db/order_repository.py",
@@ -109,7 +109,7 @@
         "github:app/services/refund_service.py",
         "github:app/db/models.py",
         "jira:ORD-104",
-        "jira:ORD-101"
+        "jira:ORD-109"
       ],
       "relevant": [
         "github:app/workers/email_tasks.py",
@@ -133,7 +133,7 @@
         "github:app/services/refund_service.py",
         "github:app/db/models.py",
         "jira:ORD-103",
-        "jira:ORD-101"
+        "jira:ORD-109"
       ],
       "relevant": [
         "github:app/services/inventory.py",
@@ -177,15 +177,15 @@
       ],
       "ranked": [
         "github:app/api/orders.py",
-        "jira:ORD-104",
         "jira:ORD-105",
+        "jira:ORD-104",
         "confluence:1001",
         "github:app/services/payment_service.py",
         "github:app/services/refund_service.py",
         "github:app/db/order_repository.py",
         "github:README.md",
         "github:app/db/models.py",
-        "jira:ORD-101"
+        "jira:ORD-107"
       ],
       "relevant": [
         "github:README.md",
@@ -201,8 +201,8 @@
       "ranked": [
         "github:app/services/payment_service.py",
         "github:app/services/refund_service.py",
-        "jira:ORD-101",
         "jira:ORD-107",
+        "jira:ORD-101",
         "confluence:1001",
         "github:tests/test_payment_service.py",
         "github:infra/main.tf",
@@ -349,8 +349,8 @@
       ],
       "ranked": [
         "github:app/api/orders.py",
-        "jira:ORD-104",
         "jira:ORD-105",
+        "jira:ORD-104",
         "confluence:1001",
         "github:app/db/order_repository.py",
         "github:app/db/models.py",
@@ -412,7 +412,7 @@
         "github:app/services/refund_service.py",
         "github:app/middleware/rate_limit.py",
         "jira:ORD-108",
-        "confluence:1001",
+        "confluence:1002",
         "github:README.md",
         "jira:ORD-101"
       ],

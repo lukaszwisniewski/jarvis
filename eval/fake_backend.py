@@ -5,11 +5,22 @@ layer is replaced: every httpx.AsyncClient gets an httpx.MockTransport that
 answers from the JSON corpus in eval/corpus/. Any URL the fake backend does
 not know raises an error, so an eval run can never reach the real network.
 
-Candidate selection is deliberately crude and stands in for the remote search
-engines: a document matches when it contains at least one query token, and
-matches are ordered by how many distinct query tokens they contain. The eval
-therefore measures JARVIS's own query fallback, re-scoring, normalisation,
-caps and ranking, not the quality of GitHub, Jira or Confluence search.
+Candidate selection stands in for the remote search engines. For GitHub it is
+deliberately crude: a document matches when it contains at least one query
+token, and matches are ordered by how many distinct query tokens they contain.
+
+Jira and Confluence follow what the real APIs did when measured in December
+2026 on a small Atlassian Cloud site:
+- `text ~ "a b"` needs every word, in any order. It is not a phrase search and
+  not an "any word" search. A few small words are ignored.
+- `text ~ "a" OR text ~ "b"` needs one clause to match.
+- Results are not ordered by relevance: Jira returned the newest issue first,
+  Confluence sorted by page id. With a small limit, good matches can be cut.
+Simplification: the real APIs also match word forms ("block" finds "blocking");
+here words must be equal.
+
+The eval therefore measures JARVIS's own query fallback, re-scoring,
+normalisation, caps and ranking, not the quality of the real search engines.
 """
 
 import base64
@@ -49,10 +60,52 @@ def _rank(query: str, docs: list[dict], text_of, limit: int) -> list[dict]:
     return [doc for _, doc in scored[:limit]]
 
 
-def _quoted(expression: str) -> str:
-    """Extract the search text from `text ~ "..."` in JQL or CQL."""
-    match = re.search(r'text ~ "(.*?)"', expression)
-    return match.group(1) if match else ""
+# Small words that did not have to match in `text ~` on the real APIs ("the" is
+# assumed: every document there had it). "how", "does" and "what" had to match.
+_IGNORED_WORDS = {"and", "are", "for", "into", "that", "the", "this", "with"}
+
+# One `text ~ "..."` clause; the text may contain escaped quotes.
+_CLAUSE = r'text ~ "((?:[^"\\]|\\.)*)"'
+_CLAUSES_RE = re.compile(rf"{_CLAUSE}(?: OR {_CLAUSE})*")
+_PAGE_FILTER = ' AND type = "page"'
+
+
+def _parse_clauses(expression: str) -> list[set[str]]:
+    """Return the required words of each OR-ed `text ~ "..."` clause.
+
+    Anything else fails loudly: a query the fake backend does not understand
+    must not look like a search without results.
+    """
+    if not _CLAUSES_RE.fullmatch(expression):
+        raise AssertionError(f"fake backend cannot parse the query: {expression}")
+    texts = re.findall(_CLAUSE, expression)
+    return [_tokens(re.sub(r"\\(.)", r"\1", t)) - _IGNORED_WORDS for t in texts]
+
+
+def _parse_jql(jql: str) -> list[set[str]]:
+    return _parse_clauses(jql)
+
+
+def _parse_cql(cql: str) -> list[set[str]]:
+    """Like _parse_jql, for `<clauses> AND type = "page"`."""
+    if not cql.endswith(_PAGE_FILTER):
+        raise AssertionError(f"fake backend expects a page filter: {cql}")
+    text = cql.removesuffix(_PAGE_FILTER)
+    if text.startswith("(") and text.endswith(")"):
+        text = text[1:-1]
+    elif len(re.findall(_CLAUSE, text)) > 1:
+        # Without brackets the page filter would belong to the last clause only.
+        raise AssertionError(f"fake backend expects brackets around OR: {cql}")
+    return _parse_clauses(text)
+
+
+def _match(clauses: list[set[str]], docs: list[dict], text_of) -> list[dict]:
+    """Return the docs that contain every word of at least one clause."""
+    return [
+        doc
+        for doc in docs
+        if any(words and words <= _tokens(text_of(doc)) for words in clauses)
+    ]
 
 
 class FakeBackend:
@@ -62,6 +115,7 @@ class FakeBackend:
         self.confluence = json.loads((corpus_dir / "confluence.json").read_text())
         self.repo = self.github["repo"]
         self.requests: list[str] = []
+        self.rejected: list[str] = []
 
         # Maps each URL a RetrievalResult can carry back to a golden-set id.
         self.url_to_id: dict[str, str] = {}
@@ -85,6 +139,13 @@ class FakeBackend:
         return f"/wiki/spaces/ENG/pages/{page_id}"
 
     def handle(self, request: httpx.Request) -> httpx.Response:
+        try:
+            return self._answer(request)
+        except AssertionError as exc:
+            self.rejected.append(str(exc))
+            raise
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url.copy_with(query=None))
         params = request.url.params
         self.requests.append(url)
@@ -120,12 +181,14 @@ class FakeBackend:
             return httpx.Response(404, json={})
 
         if url == f"{JIRA_BASE_URL}/rest/api/3/search/jql":
-            issues = _rank(
-                _quoted(params.get("jql", "")),
+            issues = _match(
+                _parse_jql(params.get("jql", "")),
                 self.jira["issues"],
                 lambda i: f"{i['summary']} {i['description']}",
-                int(params.get("maxResults", 5)),
             )
+            # Newest first, like the real API; the key number stands for age.
+            issues.sort(key=lambda i: int(i["key"].split("-")[1]), reverse=True)
+            issues = issues[: int(params.get("maxResults", 5))]
             return httpx.Response(
                 200,
                 json={
@@ -146,12 +209,13 @@ class FakeBackend:
             )
 
         if url == f"{CONFLUENCE_BASE_URL}/wiki/rest/api/search":
-            pages = _rank(
-                _quoted(params.get("cql", "")),
+            pages = _match(
+                _parse_cql(params.get("cql", "")),
                 self.confluence["pages"],
                 lambda p: f"{p['title']} {p['excerpt']} {p['body']}",
-                int(params.get("limit", 5)),
             )
+            pages.sort(key=lambda p: p["id"], reverse=True)  # as the real API did
+            pages = pages[: int(params.get("limit", 5))]
             results = [
                 {
                     "content": {
@@ -212,3 +276,7 @@ def fake_search_backend(backend: FakeBackend | None = None) -> Iterator[FakeBack
         # so the eval is repeatable and needs no API key.
         stack.enter_context(patch.object(settings, "llm_stub_mode", True))
         yield backend
+    # Providers catch the error of a single query and go on, so a rejected
+    # request would otherwise only look like a search without results.
+    if backend.rejected:
+        raise AssertionError("; ".join(backend.rejected))
