@@ -95,7 +95,7 @@ async def test_final_timeout_counts_timeout_but_not_retry() -> None:
 @patch.object(settings, "llm_stub_mode", False)
 def test_llm_duration_and_tokens_are_counted() -> None:
     message = SimpleNamespace(
-        content=[SimpleNamespace(text="answer")],
+        content=[SimpleNamespace(type="text", text="answer")],
         usage=SimpleNamespace(input_tokens=11, output_tokens=7),
     )
     fake = MagicMock()

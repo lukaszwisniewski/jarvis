@@ -5,6 +5,7 @@ import time
 import anthropic
 
 from app.config import settings
+from app.llm.errors import EmptyModelResponse
 from app.llm.prompts import SYSTEM_PROMPT
 from app.observability.metrics import LLM_REQUEST_DURATION, record_llm_usage
 
@@ -53,6 +54,11 @@ def build_user_content(query: str, context: str = "") -> str:
         f"{RETRIEVED_CONTEXT_CLOSE}\n\n"
         f"Question: {query}"
     )
+
+
+def _response_text(message) -> str:
+    """Join the text blocks; a refusal can have none, or only other types."""
+    return "".join(block.text for block in message.content if block.type == "text")
 
 
 def _get_client() -> anthropic.Anthropic:
@@ -106,9 +112,20 @@ def ask_llm(
             messages=[{"role": "user", "content": user_content}],
             **extra,
         )
-        outcome = "success"
         record_llm_usage(mode, message)
-        return message.content[0].text
+        text = _response_text(message)
+        if not text.strip():
+            outcome = "empty"
+            logger.warning(
+                "LLM returned no text: model=%s stop_reason=%s",
+                model,
+                message.stop_reason,
+            )
+            raise EmptyModelResponse("the model returned no text")
+        outcome = "success"
+        return text
+    except EmptyModelResponse:
+        raise  # already logged above
     except Exception:
         logger.error("LLM call failed", exc_info=True)
         raise
