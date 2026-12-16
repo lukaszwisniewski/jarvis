@@ -28,7 +28,7 @@ class Settings(BaseSettings):
 
     # Model selection — use haiku for cheap/fast steps, sonnet for synthesis
     anthropic_model_fast: str = "claude-haiku-4-5"
-    anthropic_model_synthesis: str = "claude-sonnet-4-5"
+    anthropic_model_synthesis: str = "claude-sonnet-5-5"
 
     github_token: str = ""
     # Global fallback GitHub settings (used when no profile is injected).

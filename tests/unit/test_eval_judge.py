@@ -37,6 +37,7 @@ def test_run_judge_with_fake_llm() -> None:
 
         def create(self, **kwargs):
             self.calls += 1
+            self.last_kwargs = kwargs
             text = '{"grounded": true, "unsupported_claims": []}'
             return SimpleNamespace(content=[SimpleNamespace(text=text)])
 
@@ -48,6 +49,7 @@ def test_run_judge_with_fake_llm() -> None:
     )
 
     assert client.calls == 1
+    assert client.last_kwargs["thinking"] == {"type": "between_tools"}
     assert report["judged"] == 1
     assert report["grounded_rate"] == 1.0
 
