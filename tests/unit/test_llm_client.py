@@ -88,6 +88,21 @@ def test_ask_llm_passes_normal_context_and_question(fake_anthropic) -> None:
     assert messages[0]["content"].endswith("Question: Where is run defined?")
 
 
+def test_synthesis_turns_thinking_off(fake_anthropic) -> None:
+    # Sonnet 5.5 thinks by default: a thinking block can come before the text
+    # and uses up max_tokens, which would break reading content[0].text.
+    ask_llm(query="q", context="c")
+
+    assert fake_anthropic.calls[0]["thinking"] == {"type": "between_tools"}
+
+
+def test_fast_model_gets_no_thinking_parameter(fake_anthropic) -> None:
+    # Haiku 4.5 does not support "between_tools".
+    ask_llm(query="q", fast=True)
+
+    assert "thinking" not in fake_anthropic.calls[0]
+
+
 def test_build_user_content_wraps_context_in_delimiters_once() -> None:
     content = build_user_content(query="q", context="[GITHUB]\nTitle: a.py")
 

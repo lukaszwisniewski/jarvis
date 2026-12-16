@@ -15,6 +15,11 @@ _anthropic_client: anthropic.Anthropic | None = None
 RETRIEVED_CONTEXT_OPEN = "<retrieved_context>"
 RETRIEVED_CONTEXT_CLOSE = "</retrieved_context>"
 
+# Turns thinking off for the synthesis model. Sonnet 5.5 thinks by default and
+# rejects "disabled"; thinking would count towards max_tokens and put a block
+# before the text. Haiku 4.5 (the fast model) does not support this value.
+SYNTHESIS_THINKING = {"type": "between_tools"}
+
 # Matches opening/closing delimiter tags in any case or spacing, e.g.
 # "</retrieved_context>", "< /RETRIEVED_CONTEXT >".
 _DELIMITER_TAG_RE = re.compile(r"<(\s*/?\s*retrieved_context\b)", re.IGNORECASE)
@@ -88,6 +93,8 @@ def ask_llm(
     # (untrusted) content is not elevated to system-level instructions.
     user_content = build_user_content(query=query, context=context)
 
+    extra = {} if fast else {"thinking": SYNTHESIS_THINKING}
+
     mode = "query_generation" if fast else "synthesis"
     start = time.perf_counter()
     outcome = "error"
@@ -97,6 +104,7 @@ def ask_llm(
             max_tokens=1024,
             system=SYSTEM_PROMPT,
             messages=[{"role": "user", "content": user_content}],
+            **extra,
         )
         outcome = "success"
         record_llm_usage(mode, message)

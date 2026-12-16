@@ -21,6 +21,7 @@ from app.config import settings
 from app.llm.client import (
     RETRIEVED_CONTEXT_CLOSE,
     RETRIEVED_CONTEXT_OPEN,
+    SYNTHESIS_THINKING,
     _escape_delimiters,
     _get_client,
     ask_llm,
@@ -71,6 +72,7 @@ def judge_answer(question: str, context: str, answer: str, client) -> dict:
     message = client.messages.create(
         model=settings.anthropic_model_synthesis,
         max_tokens=512,
+        thinking=SYNTHESIS_THINKING,
         system=JUDGE_SYSTEM_PROMPT,
         messages=[
             {"role": "user", "content": build_judge_prompt(question, context, answer)}
