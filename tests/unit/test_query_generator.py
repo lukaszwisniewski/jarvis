@@ -96,3 +96,16 @@ def test_generate_queries_keeps_llm_queries_for_non_table_question(generate):
 
     assert "thumbnail generation" in queries
     assert "image resize service" in queries
+
+
+def test_question_words_are_not_used_as_search_terms(monkeypatch):
+    # The code's defaults, so a local .env cannot change the result.
+    defaults = Settings.model_fields["retrieval_query_stopwords"].default
+    monkeypatch.setattr(settings, "retrieval_query_stopwords", defaults)
+
+    table = _deterministic_queries("Which database tables store orders and customers?")
+    how = _deterministic_queries("How does the orders service retry payments?")
+
+    assert len(table) == 5
+    assert not any("which" in q.lower().split() for q in table)
+    assert how == ["orders service retry payments"]

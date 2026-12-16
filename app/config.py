@@ -134,6 +134,14 @@ class Settings(BaseSettings):
         "where",
         "currently",
         "please",
+        "which",
+        "how",
+        "why",
+        "when",
+        "who",
+        "does",
+        "are",
+        "there",
     ]
     retrieval_table_entity_exclude_keywords: list[str] = [
         "table",

@@ -384,7 +384,9 @@ Current numbers from `eval/results/retrieval.json`: 20 questions over 19 GitHub 
 | Jira | 12 | 1.00 | 1.00 | 0.42 |
 | Confluence | 11 | 0.73 | 0.82 | 0.25 |
 
-Per-source rows count only that source's relevant documents, but use their positions in the final merged ranking. The low Jira and Confluence MRR reflects the deliberate GitHub bias and the default cap of one Confluence result. The misses come from the query fallback. It keeps question words such as "why" and "which", and for database questions it can pick "which" as the entity to search for.
+Per-source rows count only that source's relevant documents, but use their positions in the final merged ranking. The low Jira and Confluence MRR reflects the deliberate GitHub bias and the default cap of one Confluence result. The misses come from the query fallback, which at the time kept question words such as "why" and "which" and could search for "which" as a database entity.
+
+These numbers predate adding question words to `RETRIEVAL_QUERY_STOPWORDS`. With that change the same eval gives overall recall@5 0.88, recall@10 0.97 and MRR 0.80; `eval/results/retrieval.json` has not been regenerated yet. For database questions the fallback can still pick a verb such as "store" as the entity.
 
 Caveats: the synthetic corpus and the labelled questions were generated with Claude Code and reviewed and approved by the project author, and they are small. The numbers detect regressions in this code. They are not a benchmark of retrieval quality on real repositories. Settings in a local `.env` (caps, keywords, extensions) change the results; the committed numbers use the defaults. After the first run, the fake backend was changed to split identifiers such as `payment_service` into separate words, as real search engines do; this raised overall recall@10 from 0.89 to 0.95.
 
