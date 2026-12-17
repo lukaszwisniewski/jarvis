@@ -12,6 +12,25 @@ _REOPEN_FENCE = FENCE + "\n"
 # From a line end: the next line is empty or has only spaces.
 _BLANK_LINE_RE = re.compile(r"\n[ \t]*(?=\n)")
 
+# Text that the mrkdwn conversion must not change: inline code, Markdown links,
+# Slack links and plain URLs. "\0" is the placeholder used for them.
+_KEEP_RE = re.compile(
+    r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)"
+    r"|\[[^\]]*\]\([^)]*\)"
+    r"|<(?:https?:|mailto:|[@#!])[^<>]*>"
+    r"|https?://[^\s<>*]+"
+    r"|\0"
+)
+_BULLET_RE = re.compile(r"^( *)[-*] ")
+# Closing "#" characters need a space before them, so "## C#" keeps its "#".
+_HEADING_RE = re.compile(r"^ *#{1,6}(?= )(.*?)(?: +#+)?\s*$")
+# No space directly inside the markers and no letter or digit directly outside,
+# so "2 ** 3" and "x**2 + y**2" are not bold. "__text__" is left alone, because
+# it is usually a Python name such as __init__.
+_BOLD_RE = re.compile(
+    r"(?<![^\W_])(?<!\*)\*\*(?![\s*])(.+?)(?<![\s*])\*\*(?!\*)(?![^\W_])"
+)
+
 SHORTENED_NOTE = "_This answer was shortened because it is too long for Slack._"
 
 
@@ -21,6 +40,45 @@ def _remove_code_languages(text: str) -> str:
     # Fences open and close in turn, so every odd part is the inside of a block.
     for i in range(1, len(parts), 2):
         parts[i] = re.sub(r"\A[ \t]*[\w+#.-]+[ \t]*(?=\r?\n)", "", parts[i])
+    return FENCE.join(parts)
+
+
+def _line_to_mrkdwn(line: str, at_line_start: bool) -> str:
+    """Convert one line outside fenced code; see _to_slack_mrkdwn."""
+    # Take out what must not change, and put it back at the end.
+    kept = [m.group() for m in _KEEP_RE.finditer(line)]
+    line = _KEEP_RE.sub("\0", line)
+    # A backtick that is still here is never closed: leave the rest alone.
+    line, backtick, rest = line.partition("`")
+
+    if at_line_start:
+        line = _BULLET_RE.sub(r"\1• ", line)
+    heading = _HEADING_RE.match(line) if at_line_start and not backtick else None
+    if heading and heading[1]:
+        # The whole title becomes bold, so bold inside it is not marked again.
+        line = "*" + _BOLD_RE.sub(r"\1", heading[1].strip()) + "*"
+    else:
+        line = _BOLD_RE.sub(r"*\1*", line)
+
+    originals = iter(kept)
+    return re.sub("\0", lambda m: next(originals), line + backtick + rest)
+
+
+def _to_slack_mrkdwn(text: str) -> str:
+    """Convert Markdown bullets, headings and bold to Slack's mrkdwn.
+
+    The model writes Markdown, but Slack shows "**text**" literally: bold has
+    single asterisks there, and headings and list markers do not exist. Fenced
+    code, inline code and links are not changed.
+    """
+    parts = text.split(FENCE)
+    # Even parts are outside code. A block that is never closed is an odd part.
+    for i in range(0, len(parts), 2):
+        parts[i] = "\n".join(
+            # The text right after a closing fence is not the start of a line.
+            _line_to_mrkdwn(line, at_line_start=i == 0 or n > 0)
+            for n, line in enumerate(parts[i].split("\n"))
+        )
     return FENCE.join(parts)
 
 
@@ -138,7 +196,7 @@ def format_response(
         },
     ]
 
-    parts = _split_text(_remove_code_languages(answer))
+    parts = _split_text(_to_slack_mrkdwn(_remove_code_languages(answer)))
     room = MAX_BLOCKS - len(before) - len(after)
     if len(parts) > room:
         parts = [*parts[: room - 1], SHORTENED_NOTE]

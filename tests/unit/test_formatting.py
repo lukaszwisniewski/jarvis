@@ -6,6 +6,7 @@ import pytest
 from app.slack.formatting import (
     SHORTENED_NOTE,
     _remove_code_languages,
+    _to_slack_mrkdwn,
     format_response,
 )
 
@@ -76,7 +77,7 @@ def test_code_language_is_removed_and_code_is_kept():
 @pytest.mark.parametrize(
     "answer",
     [
-        "Short answer.\n\n- a\n- b\n",
+        "Short answer.\n\n• a\n• b\n",
         "```\npython\n```",  # no hint: the word is on its own line of code
         "Run ```ls -l``` now",
         "```foo bar\nbaz\n```",  # more than one word: keep it, it may be code
@@ -97,7 +98,7 @@ def test_long_text_is_split_at_blank_lines():
 
 
 def test_paragraph_without_blank_lines_is_split_at_line_ends():
-    lines = [f"- item {n} " + "x" * 80 for n in range(100)]
+    lines = [f"• item {n} " + "x" * 80 for n in range(100)]
 
     parts = format_answer("\n".join(lines))
 
@@ -189,3 +190,98 @@ def test_random_answers_stay_within_the_limits_and_lose_nothing():
         # Language hints are removed on purpose; nothing else may be.
         expected = visible(_remove_code_languages(answer))
         assert visible("".join(parts)) == expected, seed
+
+
+@pytest.mark.parametrize(
+    ("markdown", "mrkdwn"),
+    [
+        # Bold
+        ("**Task ID:** text", "*Task ID:* text"),
+        ("**a** and **b**", "*a* and *b*"),
+        # Bullets, also together with bold
+        ("- **Failure handling:** caught", "• *Failure handling:* caught"),
+        ("* **Verification:** passes", "• *Verification:* passes"),
+        ("  - item", "  • item"),
+        # Headings
+        ("## Summary", "*Summary*"),
+        ("  ###### Summary ## ", "*Summary*"),
+        ("## Summary ##", "*Summary*"),
+        ("## C#", "*C#*"),
+        ("## The **main** part", "*The main part*"),
+        ("intro\n# One\n- two", "intro\n*One*\n• two"),
+        # Bold around inline code or a link, which stay as they are
+        ("**Use `a**b` here**", "*Use `a**b` here*"),
+        ("**`ask_llm`**", "*`ask_llm`*"),
+        ("- **`ask_llm`**: calls", "• *`ask_llm`*: calls"),
+        (
+            "**[docs](https://x.test/__init__.py)**",
+            "*[docs](https://x.test/__init__.py)*",
+        ),
+        # Text after a closing fence is not at the start of a line
+        ("```ls``` - lists **files**", "```ls``` - lists *files*"),
+    ],
+)
+def test_markdown_becomes_mrkdwn(markdown, mrkdwn):
+    assert _to_slack_mrkdwn(markdown) == mrkdwn
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "An answer with no Markdown.\n\nSecond paragraph, 3 - 1 = 2.",
+        # Fenced code, closed and never closed
+        "```\n**a**\n- b\n# c\n```",
+        "```\n**a**\n- b\n# c",
+        # Inline code, and a backtick that is never closed
+        "`a**b**c`",
+        "``a ` **b**``",
+        "`a **b**",
+        "## A title with `a **b**",
+        # Not bold
+        "2 ** 3",
+        "2 ** 3 ** 4",
+        "x**2 + y**2",
+        "__init__.py",
+        "call __name__ here",
+        "** a ** and __ b __",
+        "****",
+        "______",
+        "my__long__name",
+        "*single* and _single_",
+        # Not a heading
+        "#channel and #123",
+        "##",
+        "## ##",
+        # Links, numbered lists and tables
+        "[**a**](https://x.test/a__b__c) <https://x.test/__init__.py|__init__>",
+        "https://x.test/__init__.py",
+        "1. one\n2. two",
+        "| a | b |\n|---|---|\n| 1 | 2 |",
+        "",
+    ],
+)
+def test_text_that_must_not_change(text):
+    assert _to_slack_mrkdwn(text) == text
+
+
+def test_answer_is_converted_end_to_end():
+    parts = format_answer(
+        "## Result\n\n- **Task ID:** `a**b`\n\n```python\nf(**kw)\n```"
+    )
+
+    assert parts == ["*Result*\n\n• *Task ID:* `a**b`\n\n```\nf(**kw)\n```"]
+    assert "**" not in format_answer("**Task ID:** text")[0]
+
+
+def test_long_answer_is_converted_in_every_section():
+    text = "\n".join(f"- **Step {n}:** " + "word " * 15 for n in range(60))
+    code = "```python\n" + "\n".join(f"call_{n}(**kw)" for n in range(300)) + "\n```"
+
+    # format_answer checks that the fences in every section are balanced.
+    parts = format_answer(f"{text}\n\n{code}\n\n{text}")
+
+    assert len(parts) > 3
+    outside = [piece for part in parts for piece in part.split("```")[::2]]
+    assert "**" not in "".join(outside)
+    assert "".join(outside).count("• *Step ") == 120
+    assert "".join(code_lines(parts)).count("(**kw)") == 300
