@@ -197,7 +197,6 @@ def test_random_answers_stay_within_the_limits_and_lose_nothing():
     [
         # Bold
         ("**Task ID:** text", "*Task ID:* text"),
-        ("__Task ID:__ text", "*Task ID:* text"),
         ("**a** and **b**", "*a* and *b*"),
         # Bullets, also together with bold
         ("- **Failure handling:** caught", "• *Failure handling:* caught"),
@@ -206,10 +205,13 @@ def test_random_answers_stay_within_the_limits_and_lose_nothing():
         # Headings
         ("## Summary", "*Summary*"),
         ("  ###### Summary ## ", "*Summary*"),
+        ("## Summary ##", "*Summary*"),
+        ("## C#", "*C#*"),
         ("## The **main** part", "*The main part*"),
         ("intro\n# One\n- two", "intro\n*One*\n• two"),
         # Bold around inline code or a link, which stay as they are
         ("**Use `a**b` here**", "*Use `a**b` here*"),
+        ("**`ask_llm`**", "*`ask_llm`*"),
         ("- **`ask_llm`**: calls", "• *`ask_llm`*: calls"),
         (
             "**[docs](https://x.test/__init__.py)**",
@@ -238,6 +240,9 @@ def test_markdown_becomes_mrkdwn(markdown, mrkdwn):
         # Not bold
         "2 ** 3",
         "2 ** 3 ** 4",
+        "x**2 + y**2",
+        "__init__.py",
+        "call __name__ here",
         "** a ** and __ b __",
         "****",
         "______",
@@ -246,6 +251,7 @@ def test_markdown_becomes_mrkdwn(markdown, mrkdwn):
         # Not a heading
         "#channel and #123",
         "##",
+        "## ##",
         # Links, numbered lists and tables
         "[**a**](https://x.test/a__b__c) <https://x.test/__init__.py|__init__>",
         "https://x.test/__init__.py",

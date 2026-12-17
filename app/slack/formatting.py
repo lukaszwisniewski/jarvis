@@ -22,12 +22,13 @@ _KEEP_RE = re.compile(
     r"|\0"
 )
 _BULLET_RE = re.compile(r"^( *)[-*] ")
-_HEADING_RE = re.compile(r"^ *#{1,6} +(.*?)[#\s]*$")
-# No space directly inside the markers, so "2 ** 3" is not bold. "__" inside a
-# word is not bold either, as in "my__long__name".
+# Closing "#" characters need a space before them, so "## C#" keeps its "#".
+_HEADING_RE = re.compile(r"^ *#{1,6}(?= )(.*?)(?: +#+)?\s*$")
+# No space directly inside the markers and no letter or digit directly outside,
+# so "2 ** 3" and "x**2 + y**2" are not bold. "__text__" is left alone, because
+# it is usually a Python name such as __init__.
 _BOLD_RE = re.compile(
-    r"(?<!\*)\*\*(?![\s*])(.+?)(?<![\s*])\*\*(?!\*)"
-    r"|(?<!\w)__(?![\s_])(.+?)(?<![\s_])__(?!\w)"
+    r"(?<![^\W_])(?<!\*)\*\*(?![\s*])(.+?)(?<![\s*])\*\*(?!\*)(?![^\W_])"
 )
 
 SHORTENED_NOTE = "_This answer was shortened because it is too long for Slack._"
@@ -55,9 +56,9 @@ def _line_to_mrkdwn(line: str, at_line_start: bool) -> str:
     heading = _HEADING_RE.match(line) if at_line_start and not backtick else None
     if heading and heading[1]:
         # The whole title becomes bold, so bold inside it is not marked again.
-        line = "*" + _BOLD_RE.sub(lambda m: m[1] or m[2], heading[1]) + "*"
+        line = "*" + _BOLD_RE.sub(r"\1", heading[1].strip()) + "*"
     else:
-        line = _BOLD_RE.sub(lambda m: f"*{m[1] or m[2]}*", line)
+        line = _BOLD_RE.sub(r"*\1*", line)
 
     originals = iter(kept)
     return re.sub("\0", lambda m: next(originals), line + backtick + rest)
