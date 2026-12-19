@@ -37,14 +37,7 @@ class ConfluenceProvider(RetrievalProvider):
                 title = content.get("title") or page.get("title") or "Confluence page"
 
                 links = content.get("_links") or {}
-                webui = links.get("webui")
-                base = links.get("base")
-                if webui and base:
-                    url = f"{base}{webui}"
-                elif webui and self.connector.CONFLUENCE_BASE_URL:
-                    url = f"{self.connector.CONFLUENCE_BASE_URL}{webui}"
-                else:
-                    url = None
+                url = self._page_url(links.get("base"), links.get("webui"))
 
                 dedupe_key = url or f"page:{page_id or title}"
                 if dedupe_key in seen_urls:
@@ -111,6 +104,22 @@ class ConfluenceProvider(RetrievalProvider):
                 )
 
         return results
+
+    def _page_url(self, base: str | None, webui: str | None) -> str | None:
+        """Join the link base and the page path, e.g. ".../wiki" + "/spaces/...".
+
+        Confluence Cloud pages live under /wiki; without it the link is a 404.
+        """
+        if not base and self.connector.CONFLUENCE_BASE_URL:
+            base = f"{self.connector.CONFLUENCE_BASE_URL}/wiki"
+        if not base or not webui:
+            return None
+
+        base = base.rstrip("/")
+        path = "/" + webui.lstrip("/")
+        if base.endswith("/wiki") and path.startswith("/wiki/"):
+            path = path.removeprefix("/wiki")  # already in the base
+        return base + path
 
     def _score_page(
         self,
