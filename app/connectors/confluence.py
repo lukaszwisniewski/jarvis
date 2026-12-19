@@ -56,6 +56,13 @@ class ConfluenceConnector:
             data = response.json()
 
         results = data.get("results", [])
+        # Confluence sends the base of all page links once per response, not in
+        # each page. Copy it next to "webui", so the provider can join the two.
+        base = (data.get("_links") or {}).get("base")
+        for result in results:
+            links = (result.get("content") or {}).get("_links")
+            if base and links:
+                links.setdefault("base", base)
         logger.debug("confluence query '%s' returned %s results", query, len(results))
         return results
 
