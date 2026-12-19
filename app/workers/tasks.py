@@ -13,6 +13,7 @@ from app.llm.endpoint_inventory import build_endpoint_inventory_response
 from app.observability.metrics import TASK_DURATION, TASK_RETRIES
 from app.retrieval.pipeline import retrieve_context
 from app.slack.formatting import format_response
+from app.slack.source_links import build_sources_line
 from app.workers.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -97,6 +98,10 @@ def _append_source_footer(answer: str, context: str) -> str:
         parts.append(f"<https://github.com/{owner}/{name}|{name}> {count}")
     parts.append(f"Jira {jira_count}")
     parts.append(f"Confluence {confluence_count}")
+
+    sources = build_sources_line(answer, context)
+    if sources:
+        answer += "\n\n" + sources
 
     return answer + "\n\n" + f"_Source coverage: {' | '.join(parts)}_"
 
