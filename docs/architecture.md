@@ -86,6 +86,7 @@ This function:
 - attempts endpoint-inventory response generation first
 - falls back to the general Anthropic synthesis path if no endpoint-oriented answer is produced
 - adds guardrails for current-state questions
+- appends a `Sources:` line with links to the retrieved files, issues and pages that the answer mentions (at most 5; no line if there are none), built by [app/slack/source_links.py](../app/slack/source_links.py)
 - appends source coverage metadata
 - formats the final response for Slack, splitting a long answer into several blocks to stay within Slack's limits
 - posts the payload to the Slack `response_url`

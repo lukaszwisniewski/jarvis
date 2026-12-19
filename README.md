@@ -23,7 +23,7 @@ JARVIS then:
 5. normalizes scores per source, removes duplicates within each source, applies per-source limits and ranks the results heuristically;
 6. formats the top results (up to ten) into a plain-text context with source labels and URLs;
 7. uses Anthropic to synthesize an answer from that context;
-8. posts the answer back to Slack with a footer showing how many results came from each source.
+8. posts the answer back to Slack with links to the retrieved sources it mentions, and a footer showing how many results came from each source.
 
 The application also exposes `GET /health` for a basic health check and `GET /metrics` for Prometheus. The worker serves its own metrics on port 9100; see [Observability](#observability).
 
